@@ -1,3 +1,4 @@
+using AmbientServices.Utilities;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using System;
 using System.Diagnostics;
@@ -109,6 +110,10 @@ public class TestTimeSpanTickUnits
                 Assert.AreEqual(800_000, stats.TotalTicksUsed);
                 Assert.AreEqual(800_000, stats.CriticalPathTicksUsed);
                 Assert.AreEqual(TimeSpan.FromMilliseconds(80), stats.TimeUsed);
+#pragma warning disable CS0618   // the obsolete forwarders keep their old platform-tick meaning for one release
+                Assert.AreEqual(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(800_000), stats.TotalStopwatchTicksUsed);
+                Assert.AreEqual(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(800_000), stats.CriticalPathStopwatchTicksUsed);
+#pragma warning restore CS0618
             }
             Assert.IsTrue(found);
         }
@@ -125,6 +130,9 @@ public class TestTimeSpanTickUnits
             access.Dispose();
             Assert.AreEqual(3_000_000, access.AccessDurationTicks);
             Assert.AreEqual(3_000_000, access.LimitUsed);
+#pragma warning disable CS0618   // the obsolete forwarder keeps its old platform-tick meaning for one release
+            Assert.AreEqual(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(3_000_000), access.AccessDurationStopwatchTicks);
+#pragma warning restore CS0618
             Assert.AreEqual(1.0, access.Utilization, 1e-12);    // used for all 300 ms of a one-second-per-second limit; the ratio is the same on every platform
         }
     }

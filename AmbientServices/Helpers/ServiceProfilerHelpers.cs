@@ -222,6 +222,16 @@ public class AmbientServiceProfilerAccumulator
     /// </summary>
     public long CriticalPathTicksUsed { get; }
     /// <summary>
+    /// Gets <see cref="TotalTicksUsed"/> in platform-dependent <see cref="System.Diagnostics.Stopwatch"/> ticks (<see cref="System.Diagnostics.Stopwatch.Frequency"/> per second), as before it was renamed.
+    /// </summary>
+    [Obsolete("Stopwatch ticks differ by platform; use TotalTicksUsed, which is in TimeSpan ticks on every platform")]
+    public long TotalStopwatchTicksUsed => TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TotalTicksUsed);
+    /// <summary>
+    /// Gets <see cref="CriticalPathTicksUsed"/> in platform-dependent <see cref="System.Diagnostics.Stopwatch"/> ticks (<see cref="System.Diagnostics.Stopwatch.Frequency"/> per second), as before it was renamed.
+    /// </summary>
+    [Obsolete("Stopwatch ticks differ by platform; use CriticalPathTicksUsed, which is in TimeSpan ticks on every platform")]
+    public long CriticalPathStopwatchTicksUsed => TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(CriticalPathTicksUsed);
+    /// <summary>
     /// Gets the aggregate (busy) amount of time used by this system group.  See <see cref="TotalTicksUsed"/>.
     /// </summary>
     public TimeSpan TimeUsed => new(TotalTicksUsed);
