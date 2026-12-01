@@ -358,11 +358,11 @@ public class TestBottleneckDetector
         using (AmbientClock.Pause())
         {
             BasicAmbientBottleneckDetector bd = new();
-            long limitStopwatchTicks = TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(1000).Ticks);
-            long useStopwatchTicks = TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(300).Ticks);
+            long limitTicks = (TimeSpan.FromMilliseconds(1000).Ticks);
+            long useTicks = (TimeSpan.FromMilliseconds(300).Ticks);
             TimeSpan limitPeriod = TimeSpan.FromSeconds(7);
-            long limitPeriodStopwatchTicks = TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(limitPeriod.Ticks);
-            AmbientBottleneck bottleneckDetectorAccessRecordPropertiesBottleneck = new("BottleneckDetectorAccessRecordProperties-LinearTest", AmbientBottleneckUtilizationAlgorithm.Linear, true, "BottleneckDetectorAccessRecordProperties Test", limitStopwatchTicks, limitPeriod);
+            long limitPeriodTicks = (limitPeriod.Ticks);
+            AmbientBottleneck bottleneckDetectorAccessRecordPropertiesBottleneck = new("BottleneckDetectorAccessRecordProperties-LinearTest", AmbientBottleneckUtilizationAlgorithm.Linear, true, "BottleneckDetectorAccessRecordProperties Test", limitTicks, limitPeriod);
             AmbientBottleneckAccessor a1 = null;
             try
             {
@@ -371,22 +371,22 @@ public class TestBottleneckDetector
                 a1 = new AmbientBottleneckAccessor(bd, bottleneckDetectorAccessRecordPropertiesBottleneck, startTicks);
                 // time should be paused here, so we should always get zero back when we ask how long it's been
                 Assert.AreEqual(0, a1.AccessCount);
-                Assert.AreEqual(0, a1.AccessDurationStopwatchTicks, $"Begin: {a1.AccessBegin}({a1.AccessBeginStopwatchTimestamp}), End: {a1.AccessEnd}({a1.AccessEndStopwatchTimestamp}), Count: {a1.AccessCount}, Utilization: {a1.Utilization}, LimitUsed: {a1.LimitUsed}, AmbientTicks: {AmbientClock.Ticks}, startTicks: {startTicks}");
+                Assert.AreEqual(0, a1.AccessDurationTicks, $"Begin: {a1.AccessBegin}({a1.AccessBeginTimestamp}), End: {a1.AccessEnd}({a1.AccessEndTimestamp}), Count: {a1.AccessCount}, Utilization: {a1.Utilization}, LimitUsed: {a1.LimitUsed}, AmbientTicks: {AmbientClock.Ticks}, startTicks: {startTicks}");
                 Assert.AreEqual(start, a1.AccessBegin);
                 Assert.IsNull(a1.AccessEnd);
                 Assert.AreEqual(0, a1.LimitUsed);
                 Assert.AreEqual(0, a1.Utilization);
                 // now we'll unpause time, skip ahead, and pause again
-                AmbientClock.SkipAhead(useStopwatchTicks);
+                AmbientClock.SkipAhead(useTicks);
                 a1.Dispose();
                 Assert.AreEqual(1, a1.AccessCount);
-                Assert.AreEqual(useStopwatchTicks, a1.AccessDurationStopwatchTicks);
+                Assert.AreEqual(useTicks, a1.AccessDurationTicks);
                 Assert.AreEqual(start, a1.AccessBegin);
                 Assert.AreEqual(AmbientClock.UtcNow, a1.AccessEnd);
                 DateTime accessEnd = a1.AccessEnd ?? AmbientClock.UtcNow;
-                Assert.AreEqual(useStopwatchTicks, TimeSpanUtilities.TimeSpanTicksToStopwatchTicks((accessEnd - a1.AccessBegin).Ticks));
-                Assert.AreEqual(useStopwatchTicks, (long)a1.LimitUsed);
-                Assert.AreEqual((1.0 * useStopwatchTicks / useStopwatchTicks) / (1.0 * limitStopwatchTicks / limitPeriodStopwatchTicks), a1.Utilization);
+                Assert.AreEqual(useTicks, ((accessEnd - a1.AccessBegin).Ticks));
+                Assert.AreEqual(useTicks, (long)a1.LimitUsed);
+                Assert.AreEqual((1.0 * useTicks / useTicks) / (1.0 * limitTicks / limitPeriodTicks), a1.Utilization);
                 Assert.AreNotEqual(0, a1.GetHashCode());
             }
             finally

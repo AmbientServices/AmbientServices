@@ -190,9 +190,9 @@ public class TestClock
     [TestMethod]
     public async Task StopwatchTest()
     {
-        long timestamp1 = Stopwatch.GetTimestamp();
+        long timestamp1 = (long)(Stopwatch.GetTimestamp() * (double)TimeSpan.TicksPerSecond / Stopwatch.Frequency);   // AmbientStopwatch timestamps are TimeSpan ticks on every platform (double, since an integer product overflows within minutes on a 1 GHz stopwatch)
         long timestamp2 = AmbientStopwatch.GetTimestamp();
-        Assert.IsLessThan(Stopwatch.Frequency * 10, Math.Abs(timestamp1 - timestamp2));    // if this fails, it means that either there is a bug or the two lines above took 10+ seconds to run
+        Assert.IsLessThan(TimeSpan.TicksPerSecond * 10, Math.Abs(timestamp1 - timestamp2));    // if this fails, it means that either there is a bug or the two lines above took 10+ seconds to run
         using (AmbientClock.Pause())
         {
             AmbientStopwatch stopwatch = new(true);
@@ -260,7 +260,7 @@ public class TestClock
     [TestMethod]
     public void StopwatchEmulation()
     {
-        Assert.AreEqual(Stopwatch.Frequency, AmbientStopwatch.Frequency);
+        Assert.AreEqual(TimeSpan.TicksPerSecond, AmbientStopwatch.Frequency);   // not Stopwatch.Frequency, which varies by platform
         Assert.AreEqual(Stopwatch.IsHighResolution, AmbientStopwatch.IsHighResolution);
         using (AmbientClock.Pause())
         {
@@ -978,7 +978,7 @@ public class TestClock
             timer.Enabled = true;
             timer.Interval = 100;
             Assert.AreEqual(0, elapsed);
-            clock.SkipAhead(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(100).Ticks));
+            clock.SkipAhead((TimeSpan.FromMilliseconds(100).Ticks));
             Assert.AreEqual(1, elapsed);
             Assert.AreEqual(0, disposed);
         }
@@ -1001,11 +1001,11 @@ public class TestClock
             timer.AutoReset = true;
             timer.Start();
             Assert.AreEqual(0, elapsed);
-            clock.SkipAhead(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(100).Ticks));
+            clock.SkipAhead((TimeSpan.FromMilliseconds(100).Ticks));
             Assert.AreEqual(1, elapsed);
             Assert.AreEqual(0, disposed);
             timer.Stop();
-            clock.SkipAhead(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(100).Ticks));
+            clock.SkipAhead((TimeSpan.FromMilliseconds(100).Ticks));
             Assert.AreEqual(1, elapsed);
             Assert.AreEqual(0, disposed);
         }

@@ -385,17 +385,17 @@ internal class TimeWindowBottleneckSurvey : IAmbientBottleneckExitNotificationSi
 {
     private readonly Regex? _allow;
     private readonly Regex? _block;
-    private readonly long _windowStartStopwatchTicks;
+    private readonly long _windowStartTicks;
     private readonly ConcurrentDictionary<string, AmbientBottleneckAccessor> _metrics;
     private readonly ConcurrentDictionary<string, (long, double)> _startAccessCountAndLimitUsage;
 
-    public TimeWindowBottleneckSurvey(Regex? allow, Regex? block, long stopwatchTicks, TimeSpan windowSize)
+    public TimeWindowBottleneckSurvey(Regex? allow, Regex? block, long ticks, TimeSpan windowSize)
     {
         string windowName = WindowScope.WindowId(AmbientClock.UtcNow, windowSize);
         ScopeName = "TimeWindow " + windowName + "(" + WindowScope.WindowSize(windowSize) + ")";
         _allow = allow;
         _block = block;
-        _windowStartStopwatchTicks = stopwatchTicks;
+        _windowStartTicks = ticks;
         _metrics = new ConcurrentDictionary<string, AmbientBottleneckAccessor>();
         _startAccessCountAndLimitUsage = new ConcurrentDictionary<string, (long, double)>();
     }
@@ -413,14 +413,14 @@ internal class TimeWindowBottleneckSurvey : IAmbientBottleneckExitNotificationSi
     {
         if (oldAnalyzer != null)
         {
-            long nowStopwatchTicks = AmbientClock.Ticks;
+            long nowTicks = AmbientClock.Ticks;
             // enumerate the accessors that are still open
             foreach (AmbientBottleneckAccessor access in oldAnalyzer._metrics.Values)
             {
                 string bottleneckId = access.Bottleneck.Id;
                 (long, double) accessCountAndLimitUsage;
                 if (!_startAccessCountAndLimitUsage.TryGetValue(bottleneckId, out accessCountAndLimitUsage)) accessCountAndLimitUsage = (0, 0);
-                (AmbientBottleneckAccessor, AmbientBottleneckAccessor?) records = access.Split(_windowStartStopwatchTicks, nowStopwatchTicks, accessCountAndLimitUsage.Item1, accessCountAndLimitUsage.Item2);
+                (AmbientBottleneckAccessor, AmbientBottleneckAccessor?) records = access.Split(_windowStartTicks, nowTicks, accessCountAndLimitUsage.Item1, accessCountAndLimitUsage.Item2);
                 // replace the entry in the old dictionary
                 oldAnalyzer._metrics[bottleneckId] = records.Item1;
                 // add the new half into the new window.  note that when the original instance (which we don't own) finishes, it  will behave like a new access when combined with the second half we're putting in now

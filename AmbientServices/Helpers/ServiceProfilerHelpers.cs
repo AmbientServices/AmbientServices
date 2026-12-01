@@ -63,15 +63,15 @@ The regular expression will attempt to match the system identifier, with the val
     /// Note that the previously-executing system may or may not be revised at this time.  
     /// Such revisions can be used to distinguish between processing that resulted in success or failure, or other similar outcomes that the notifier wishes to distinguish.
     /// </remarks>
-    /// <param name="newSystemStartStopwatchTimestamp">The stopwatch timestamp when the new system started.</param>
+    /// <param name="newSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the new system started.</param>
     /// <param name="newSystem">The identifier for the system that is starting to run.</param>
-    /// <param name="oldSystemStartStopwatchTimestamp">The stopwatch timestamp when the old system started running.</param>
+    /// <param name="oldSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the old system started running.</param>
     /// <param name="oldSystem">The identifier for the system that has just finished running, as known to the call context that ran it; used to attribute the completed interval.</param>
     /// <param name="revisedOldSystem">An optional revised name for the system that has just finished running that overrides <paramref name="oldSystem"/>, or null if the identifier for the old system does not need revising.</param>
-    public void OnSystemSwitched(long newSystemStartStopwatchTimestamp, string newSystem, long oldSystemStartStopwatchTimestamp, string oldSystem, string? revisedOldSystem = null)
+    public void OnSystemSwitched(long newSystemStartTimestamp, string newSystem, long oldSystemStartTimestamp, string oldSystem, string? revisedOldSystem = null)
     {
         _scopeDistributor.Value ??= new ScopeOnSystemSwitchedDistributor();
-        _scopeDistributor.Value.OnSystemSwitched(newSystemStartStopwatchTimestamp, newSystem, oldSystemStartStopwatchTimestamp, oldSystem, revisedOldSystem);
+        _scopeDistributor.Value.OnSystemSwitched(newSystemStartTimestamp, newSystem, oldSystemStartTimestamp, oldSystem, revisedOldSystem);
     }
     /// <summary>
     /// Creates a service profiler which profiles the current call context.
@@ -191,13 +191,13 @@ public interface IAmbientServiceProfile : IDisposable
 /// <remarks>
 /// <pitch>
 /// The per-group row reported by an <see cref="IAmbientServiceProfile"/>.  Carries two distinct time measures so a caller can tell resource cost apart from latency:
-/// <see cref="TotalStopwatchTicksUsed"/> (aggregate busy time, parallel use counted multiply) and <see cref="CriticalPathStopwatchTicksUsed"/> (critical-path occupancy, parallel use counted once).
+/// <see cref="TotalTicksUsed"/> (aggregate busy time, parallel use counted multiply) and <see cref="CriticalPathTicksUsed"/> (critical-path occupancy, parallel use counted once).
 /// </pitch>
 /// <pledge>
 /// A pure data carrier; it performs no measurement of its own and simply reports what a collector computed.
-/// The two measures obey <c>CriticalPathStopwatchTicksUsed</c> &lt;= <c>TotalStopwatchTicksUsed</c> for any valid set of intervals: they are equal when the group's executions never overlapped in time (the serial case) and diverge in proportion to how much concurrent use overlapped.
-/// Their difference (<see cref="TotalStopwatchTicksUsed"/> - <see cref="CriticalPathStopwatchTicksUsed"/>) is the time saved by concurrency; combined with <see cref="ExecutionCount"/> it lets a consumer distinguish sequential repeats (which add into both measures) from parallel overlap (which adds into the aggregate but collapses in the critical-path measure) without any per-execution flag.
-/// Both measures are reported in stopwatch ticks; the <c>TimeUsed</c>/<c>CriticalPathTimeUsed</c> properties convert to <see cref="TimeSpan"/>.
+/// The two measures obey <c>CriticalPathTicksUsed</c> &lt;= <c>TotalTicksUsed</c> for any valid set of intervals: they are equal when the group's executions never overlapped in time (the serial case) and diverge in proportion to how much concurrent use overlapped.
+/// Their difference (<see cref="TotalTicksUsed"/> - <see cref="CriticalPathTicksUsed"/>) is the time saved by concurrency; combined with <see cref="ExecutionCount"/> it lets a consumer distinguish sequential repeats (which add into both measures) from parallel overlap (which adds into the aggregate but collapses in the critical-path measure) without any per-execution flag.
+/// Both measures are reported in <see cref="TimeSpan"/> ticks; the <c>TimeUsed</c>/<c>CriticalPathTimeUsed</c> properties convert to <see cref="TimeSpan"/>.
 /// </pledge>
 /// </remarks>
 public class AmbientServiceProfilerAccumulator
@@ -212,47 +212,47 @@ public class AmbientServiceProfilerAccumulator
     /// </summary>
     public long ExecutionCount { get; }
     /// <summary>
-    /// Gets the aggregate (busy) number of stopwatch ticks used by this system group, summing every execution's interval even when executions ran concurrently (so concurrent use is counted multiply).
+    /// Gets the aggregate (busy) number of <see cref="TimeSpan"/> ticks used by this system group, summing every execution's interval even when executions ran concurrently (so concurrent use is counted multiply).
     /// This is the resource-cost measure.
     /// </summary>
-    public long TotalStopwatchTicksUsed { get; }
+    public long TotalTicksUsed { get; }
     /// <summary>
-    /// Gets the critical-path number of stopwatch ticks during which this system group was in use, counting time when two or more of its executions overlapped only once (the union of the executions' intervals).
-    /// This is the latency-contribution measure.  Equals <see cref="TotalStopwatchTicksUsed"/> when no executions of this group overlapped.
+    /// Gets the critical-path number of <see cref="TimeSpan"/> ticks during which this system group was in use, counting time when two or more of its executions overlapped only once (the union of the executions' intervals).
+    /// This is the latency-contribution measure.  Equals <see cref="TotalTicksUsed"/> when no executions of this group overlapped.
     /// </summary>
-    public long CriticalPathStopwatchTicksUsed { get; }
+    public long CriticalPathTicksUsed { get; }
     /// <summary>
-    /// Gets the aggregate (busy) amount of time used by this system group.  See <see cref="TotalStopwatchTicksUsed"/>.
+    /// Gets the aggregate (busy) amount of time used by this system group.  See <see cref="TotalTicksUsed"/>.
     /// </summary>
-    public TimeSpan TimeUsed => new(TimeSpanUtilities.StopwatchTicksToTimeSpanTicks(TotalStopwatchTicksUsed));
+    public TimeSpan TimeUsed => new(TotalTicksUsed);
     /// <summary>
-    /// Gets the critical-path amount of time during which this system group was in use.  See <see cref="CriticalPathStopwatchTicksUsed"/>.
+    /// Gets the critical-path amount of time during which this system group was in use.  See <see cref="CriticalPathTicksUsed"/>.
     /// </summary>
-    public TimeSpan CriticalPathTimeUsed => new(TimeSpanUtilities.StopwatchTicksToTimeSpanTicks(CriticalPathStopwatchTicksUsed));
+    public TimeSpan CriticalPathTimeUsed => new(CriticalPathTicksUsed);
 
     /// <summary>
     /// Constructs an AmbientServiceProfilerAccumulator for the specified system, treating it as a serial group whose critical-path time equals its aggregate time.
     /// </summary>
     /// <param name="group">The system.</param>
-    /// <param name="totalStopwatchTicksUsed">The number of stopwatch ticks used by this system.</param>
+    /// <param name="totalTicksUsed">The number of <see cref="TimeSpan"/> ticks used by this system.</param>
     /// <param name="executionCount">The initial execution count.  Defaults to one.</param>
     /// <remarks>This overload assumes no concurrent use within the group; use the overload that takes a separate critical-path value when executions may have overlapped.</remarks>
-    public AmbientServiceProfilerAccumulator(string group, long totalStopwatchTicksUsed, long executionCount = 1)
-        : this(group, totalStopwatchTicksUsed, totalStopwatchTicksUsed, executionCount)
+    public AmbientServiceProfilerAccumulator(string group, long totalTicksUsed, long executionCount = 1)
+        : this(group, totalTicksUsed, totalTicksUsed, executionCount)
     {
     }
     /// <summary>
     /// Constructs an AmbientServiceProfilerAccumulator for the specified system with explicit aggregate and critical-path measures.
     /// </summary>
     /// <param name="group">The system.</param>
-    /// <param name="totalStopwatchTicksUsed">The aggregate (busy) number of stopwatch ticks used by this system, with concurrent use counted multiply.</param>
-    /// <param name="criticalPathStopwatchTicksUsed">The critical-path number of stopwatch ticks during which this system was in use, with concurrent use counted once.  Must not exceed <paramref name="totalStopwatchTicksUsed"/>.</param>
+    /// <param name="totalTicksUsed">The aggregate (busy) number of <see cref="TimeSpan"/> ticks used by this system, with concurrent use counted multiply.</param>
+    /// <param name="criticalPathTicksUsed">The critical-path number of <see cref="TimeSpan"/> ticks during which this system was in use, with concurrent use counted once.  Must not exceed <paramref name="totalTicksUsed"/>.</param>
     /// <param name="executionCount">The execution count.</param>
-    public AmbientServiceProfilerAccumulator(string group, long totalStopwatchTicksUsed, long criticalPathStopwatchTicksUsed, long executionCount)
+    public AmbientServiceProfilerAccumulator(string group, long totalTicksUsed, long criticalPathTicksUsed, long executionCount)
     {
         Group = group;
         ExecutionCount = executionCount;
-        TotalStopwatchTicksUsed = totalStopwatchTicksUsed;
-        CriticalPathStopwatchTicksUsed = criticalPathStopwatchTicksUsed;
+        TotalTicksUsed = totalTicksUsed;
+        CriticalPathTicksUsed = criticalPathTicksUsed;
     }
 }

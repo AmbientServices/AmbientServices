@@ -216,7 +216,7 @@ internal readonly struct CpuSample : IEquatable<CpuSample>
     /// <returns>A <see cref="CpuSample"/> containing the state.</returns>
     public static CpuSample GetSample()
     {
-        return new(Stopwatch.GetTimestamp(),
+        return new(AmbientServices.Utilities.TimeSpanUtilities.SystemTicks(),
 #if NET5_0_OR_GREATER
             OperatingSystem.IsBrowser() ? 0 : 
 #endif

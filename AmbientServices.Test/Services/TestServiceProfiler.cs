@@ -127,13 +127,13 @@ Thread:9,Context:00000000000000000000000000000000,Previous:AsyncLocalTest1,Curre
                         {
                             Assert.AreEqual("", stats.Group);
                             Assert.AreEqual(1, stats.ExecutionCount);
-                            Assert.AreEqual(0, stats.TotalStopwatchTicksUsed);
+                            Assert.AreEqual(0, stats.TotalTicksUsed);
                         }
                         else
                         {
                             Assert.AreEqual("ServiceProfilerBasic1", stats.Group);
                             Assert.AreEqual(1, stats.ExecutionCount);
-                            Assert.AreEqual(0, stats.TotalStopwatchTicksUsed);
+                            Assert.AreEqual(0, stats.TotalTicksUsed);
                         }
                     }
                 }
@@ -146,13 +146,13 @@ Thread:9,Context:00000000000000000000000000000000,Previous:AsyncLocalTest1,Curre
                         {
                             Assert.AreEqual("", stats.Group);
                             Assert.AreEqual(1, stats.ExecutionCount);
-                            Assert.AreEqual(0, stats.TotalStopwatchTicksUsed);
+                            Assert.AreEqual(0, stats.TotalTicksUsed);
                         }
                         else
                         {
                             Assert.AreEqual("ServiceProfilerBasic1", stats.Group);
                             Assert.AreEqual(1, stats.ExecutionCount);
-                            Assert.AreEqual(0, stats.TotalStopwatchTicksUsed);
+                            Assert.AreEqual(0, stats.TotalTicksUsed);
                         }
                     }
                 }
@@ -402,33 +402,33 @@ Thread:9,Context:00000000000000000000000000000000,Previous:AsyncLocalTest1,Curre
         // the serial constructor treats the group as never-overlapping, so the critical-path measure equals the aggregate
         AmbientServiceProfilerAccumulator accumulator = new("X", 1234, 7);
         Assert.AreEqual("X", accumulator.Group);
-        Assert.AreEqual(1234, accumulator.TotalStopwatchTicksUsed);
-        Assert.AreEqual(1234, accumulator.CriticalPathStopwatchTicksUsed);
+        Assert.AreEqual(1234, accumulator.TotalTicksUsed);
+        Assert.AreEqual(1234, accumulator.CriticalPathTicksUsed);
         Assert.AreEqual(accumulator.TimeUsed, accumulator.CriticalPathTimeUsed);
         Assert.AreEqual(7, accumulator.ExecutionCount);
         // the execution count defaults to one when omitted
         AmbientServiceProfilerAccumulator defaulted = new("Y", 50);
         Assert.AreEqual("Y", defaulted.Group);
-        Assert.AreEqual(50, defaulted.TotalStopwatchTicksUsed);
-        Assert.AreEqual(50, defaulted.CriticalPathStopwatchTicksUsed);
+        Assert.AreEqual(50, defaulted.TotalTicksUsed);
+        Assert.AreEqual(50, defaulted.CriticalPathTicksUsed);
         Assert.AreEqual(1, defaulted.ExecutionCount);
     }
     [TestMethod]
-    public void ServiceProfileUnionStopwatchTicks()
+    public void ServiceProfileUnionTicks()
     {
         // empty and single
-        Assert.AreEqual(0, ServiceProfileSampleCollector.UnionStopwatchTicks(new List<StopwatchInterval>()));
-        Assert.AreEqual(10, ServiceProfileSampleCollector.UnionStopwatchTicks(new List<StopwatchInterval> { new(0, 10) }));
+        Assert.AreEqual(0, ServiceProfileSampleCollector.UnionTicks(new List<TimestampInterval>()));
+        Assert.AreEqual(10, ServiceProfileSampleCollector.UnionTicks(new List<TimestampInterval> { new(0, 10) }));
         // disjoint (sequential) -> union equals the sum
-        Assert.AreEqual(20, ServiceProfileSampleCollector.UnionStopwatchTicks(new List<StopwatchInterval> { new(0, 10), new(20, 30) }));
+        Assert.AreEqual(20, ServiceProfileSampleCollector.UnionTicks(new List<TimestampInterval> { new(0, 10), new(20, 30) }));
         // adjacent (touching) -> single merged span
-        Assert.AreEqual(20, ServiceProfileSampleCollector.UnionStopwatchTicks(new List<StopwatchInterval> { new(0, 10), new(10, 20) }));
+        Assert.AreEqual(20, ServiceProfileSampleCollector.UnionTicks(new List<TimestampInterval> { new(0, 10), new(10, 20) }));
         // overlapping (parallel) -> union less than the sum
-        Assert.AreEqual(15, ServiceProfileSampleCollector.UnionStopwatchTicks(new List<StopwatchInterval> { new(0, 10), new(5, 15) }));
+        Assert.AreEqual(15, ServiceProfileSampleCollector.UnionTicks(new List<TimestampInterval> { new(0, 10), new(5, 15) }));
         // fully nested -> outer span only
-        Assert.AreEqual(10, ServiceProfileSampleCollector.UnionStopwatchTicks(new List<StopwatchInterval> { new(0, 10), new(3, 7) }));
+        Assert.AreEqual(10, ServiceProfileSampleCollector.UnionTicks(new List<TimestampInterval> { new(0, 10), new(3, 7) }));
         // input order must not matter
-        Assert.AreEqual(15, ServiceProfileSampleCollector.UnionStopwatchTicks(new List<StopwatchInterval> { new(5, 15), new(0, 10) }));
+        Assert.AreEqual(15, ServiceProfileSampleCollector.UnionTicks(new List<TimestampInterval> { new(5, 15), new(0, 10) }));
     }
     [TestMethod]
     public void ServiceProfileSampleCollectorSequentialAdds()
@@ -442,8 +442,8 @@ Thread:9,Context:00000000000000000000000000000000,Previous:AsyncLocalTest1,Curre
         collector.RecordSwitch(callContext, 20, 30, "", "X", null);  // ends X [20,30), default active at 30
         Dictionary<string, AmbientServiceProfilerAccumulator> stats = ByGroup(collector.GetStatistics(false, 30));
         // sequential repeats are disjoint, so they add into BOTH measures equally
-        Assert.AreEqual(20, stats["X"].TotalStopwatchTicksUsed);
-        Assert.AreEqual(20, stats["X"].CriticalPathStopwatchTicksUsed);
+        Assert.AreEqual(20, stats["X"].TotalTicksUsed);
+        Assert.AreEqual(20, stats["X"].CriticalPathTicksUsed);
         Assert.AreEqual(2, stats["X"].ExecutionCount);
     }
     [TestMethod]
@@ -459,10 +459,10 @@ Thread:9,Context:00000000000000000000000000000000,Previous:AsyncLocalTest1,Curre
         collector.RecordSwitch(callContextB, 5, 25, "", "X", null);  // B: ends X [5,25)
         Dictionary<string, AmbientServiceProfilerAccumulator> stats = ByGroup(collector.GetStatistics(false, 25));
         // aggregate counts both intervals fully; critical-path is the union [0,25)
-        Assert.AreEqual(40, stats["X"].TotalStopwatchTicksUsed);
-        Assert.AreEqual(25, stats["X"].CriticalPathStopwatchTicksUsed);
+        Assert.AreEqual(40, stats["X"].TotalTicksUsed);
+        Assert.AreEqual(25, stats["X"].CriticalPathTicksUsed);
         Assert.AreEqual(2, stats["X"].ExecutionCount);
-        Assert.IsLessThan(stats["X"].TotalStopwatchTicksUsed, stats["X"].CriticalPathStopwatchTicksUsed);
+        Assert.IsLessThan(stats["X"].TotalTicksUsed, stats["X"].CriticalPathTicksUsed);
     }
     [TestMethod]
     public void ServiceProfileSampleCollectorIncludesActive()
@@ -472,8 +472,8 @@ Thread:9,Context:00000000000000000000000000000000,Previous:AsyncLocalTest1,Curre
         collector.RecordSwitch(callContext, 0, 0, "X", "", null);   // X active at 0
         // with includeActive, the in-flight X interval [0,10) is reported
         Dictionary<string, AmbientServiceProfilerAccumulator> active = ByGroup(collector.GetStatistics(true, 10));
-        Assert.AreEqual(10, active["X"].TotalStopwatchTicksUsed);
-        Assert.AreEqual(10, active["X"].CriticalPathStopwatchTicksUsed);
+        Assert.AreEqual(10, active["X"].TotalTicksUsed);
+        Assert.AreEqual(10, active["X"].CriticalPathTicksUsed);
         Assert.AreEqual(1, active["X"].ExecutionCount);
         // without includeActive, the still-running X is not reported
         Dictionary<string, AmbientServiceProfilerAccumulator> completed = ByGroup(collector.GetStatistics(false, 10));
@@ -487,8 +487,8 @@ Thread:9,Context:00000000000000000000000000000000,Previous:AsyncLocalTest1,Curre
         collector.RecordSwitch(callContext, 0, 0, "X", "", null);   // X active at 0
         collector.FinalizeActive(10);                           // close in-flight X as [0,10)
         Dictionary<string, AmbientServiceProfilerAccumulator> stats = ByGroup(collector.GetStatistics(false, 999));
-        Assert.AreEqual(10, stats["X"].TotalStopwatchTicksUsed);
-        Assert.AreEqual(10, stats["X"].CriticalPathStopwatchTicksUsed);
+        Assert.AreEqual(10, stats["X"].TotalTicksUsed);
+        Assert.AreEqual(10, stats["X"].CriticalPathTicksUsed);
         Assert.AreEqual(1, stats["X"].ExecutionCount);
     }
     [TestMethod]

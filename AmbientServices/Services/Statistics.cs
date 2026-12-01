@@ -50,7 +50,7 @@ public interface IAmbientStatistics
     /// <summary>
     /// Adds or updates a time-based statistic with the specified identifier, description, and properties.
     /// Time-based statistics are always in seconds: raw samples are <see cref="TimeSpan"/> ticks (100 nanoseconds, as in <see cref="TimeSpan.Ticks"/>) and the <see cref="IAmbientStatisticReader.FixedFloatingPointAdjustment"/> is <see cref="TimeSpan.TicksPerSecond"/>, on every platform.
-    /// Update them with <see cref="TimeSpan"/> ticks (for example <c>statistic.AddRaw(stopwatch.Elapsed.Ticks)</c>), never with <see cref="System.Diagnostics.Stopwatch"/> or <see cref="AmbientClock.Ticks"/> ticks, whose frequency varies by platform.
+    /// Update them with <see cref="TimeSpan"/> ticks (for example <c>statistic.AddRaw(stopwatch.Elapsed.Ticks)</c>), such as <see cref="AmbientStopwatch.ElapsedTicks"/> or a difference of <see cref="AmbientClock.Ticks"/> (both <see cref="TimeSpan"/> ticks on every platform), never with raw <see cref="System.Diagnostics.Stopwatch"/> ticks, whose frequency varies by platform.
     /// </summary>
     /// <param name="type">The <see cref="AmbientStatisticType"/> for the statistic.</param>
     /// <param name="id">A dash-delimited identifier for the statistic.</param>

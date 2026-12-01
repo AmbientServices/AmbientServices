@@ -9,7 +9,7 @@ namespace AmbientServices;
 /// <remarks>
 /// <pitch>The push side of profiling: implement this to receive every system switch as it happens and accumulate it however you like.  Collectors that build an <see cref="IAmbientServiceProfile"/> are the canonical implementers.</pitch>
 /// <pledge>
-/// <see cref="OnSystemSwitched"/> is called once per switch, after the switch has been applied.  Each call delivers a complete, self-contained interval: the just-ended system (named by <c>oldSystem</c>, or by <c>revisedOldSystem</c> when supplied) ran from <c>oldSystemStartStopwatchTimestamp</c> to <c>newSystemStartStopwatchTimestamp</c>.  Because the ended system's identity travels with the event, a sink can both reconstruct and attribute the interval without retaining any per-context state — which is what lets concurrent forked contexts (which may share an inherited context marker) each be attributed to the system they actually ran, rather than to whichever sibling last wrote a shared slot.
+/// <see cref="OnSystemSwitched"/> is called once per switch, after the switch has been applied.  Each call delivers a complete, self-contained interval: the just-ended system (named by <c>oldSystem</c>, or by <c>revisedOldSystem</c> when supplied) ran from <c>oldSystemStartTimestamp</c> to <c>newSystemStartTimestamp</c>.  Because the ended system's identity travels with the event, a sink can both reconstruct and attribute the interval without retaining any per-context state — which is what lets concurrent forked contexts (which may share an inherited context marker) each be attributed to the system they actually ran, rather than to whichever sibling last wrote a shared slot.
 /// Calls may arrive concurrently from multiple call contexts and are not guaranteed to be ordered by timestamp across contexts; implementations must be thread-safe and must not assume arrival order matches chronological order.
 /// </pledge>
 /// </remarks>
@@ -23,12 +23,12 @@ public interface IAmbientServiceProfilerNotificationSink
     /// Note that the previously-executing system may or may not be revised at this time.  
     /// Such revisions can be used to distinguish between processing that resulted in success or failure, or other similar outcomes that the notifier wishes to distinguish.
     /// </remarks>
-    /// <param name="newSystemStartStopwatchTimestamp">The stopwatch timestamp when the new system started.</param>
+    /// <param name="newSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the new system started.</param>
     /// <param name="newSystem">The identifier for the system that is starting to run.</param>
-    /// <param name="oldSystemStartStopwatchTimestamp">The stopwatch timestamp when the old system started running.</param>
+    /// <param name="oldSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the old system started running.</param>
     /// <param name="oldSystem">The identifier for the system that has just finished running, as known to the call context that ran it (forked contexts carry their own correct value rather than a shared one); used to attribute the completed interval.</param>
     /// <param name="revisedOldSystem">An optional revised name for the system that has just finished running that overrides <paramref name="oldSystem"/>, or null if the identifier for the old system does not need revising.</param>
-    void OnSystemSwitched(long newSystemStartStopwatchTimestamp, string newSystem, long oldSystemStartStopwatchTimestamp, string oldSystem, string? revisedOldSystem = null);
+    void OnSystemSwitched(long newSystemStartTimestamp, string newSystem, long oldSystemStartTimestamp, string oldSystem, string? revisedOldSystem = null);
 }
 /// <summary>
 /// An interface that abstracts a service profiler service.

@@ -231,7 +231,7 @@ internal class Statistic : IAmbientStatistic
 /// <remarks>
 /// <pitch>The always-available "how long has this been running" statistic, and the standard denominator for per-second rate ratios.</pitch>
 /// <pledge><see cref="IAmbientStatisticReader"/></pledge>
-/// <plan>Stores only the <see cref="AmbientClock.Ticks"/> value at construction and computes the current raw value on every read as the elapsed clock ticks converted to <see cref="TimeSpan"/> ticks — no updates, no storage, inherently thread-safe; the <see cref="TimeSpan.TicksPerSecond"/> adjustment presents it in seconds, so the raw value and adjustment are the same on every platform even though the clock's own tick frequency is not.</plan>
+/// <plan>Stores only the <see cref="AmbientClock.Ticks"/> value at construction and computes the current raw value on every read as the elapsed clock ticks, which are <see cref="TimeSpan"/> ticks on every platform — no updates, no storage, inherently thread-safe; the <see cref="TimeSpan.TicksPerSecond"/> adjustment presents it in seconds.</plan>
 /// </remarks>
 internal class ProcessExecutionTimeStatistic : IAmbientStatisticReader
 {
@@ -255,7 +255,7 @@ internal class ProcessExecutionTimeStatistic : IAmbientStatisticReader
 
     public string? AdjustedUnits => "seconds";
 
-    public long CurrentRawValue => TimeSpanUtilities.StopwatchTicksToTimeSpanTicks(AmbientClock.Ticks - _startTime);
+    public long CurrentRawValue => AmbientClock.Ticks - _startTime;
 
     public long? ExpectedMinimumRawValue => 0;
 

@@ -1054,7 +1054,7 @@ class ProfileReporter
         Dictionary<string, long> serviceProfile = new();
         foreach (AmbientServiceProfilerAccumulator record in profile.ProfilerStatistics)
         {
-            serviceProfile.Add(record.Group, record.TotalStopwatchTicksUsed);
+            serviceProfile.Add(record.Group, record.TotalTicksUsed);
         }
         Interlocked.Exchange(ref _mostRecentWindowServiceProfile, serviceProfile);
         return Task.CompletedTask;

@@ -17,8 +17,8 @@ public interface IAmbientClockTimeChangedNotificationSink
     /// Receives notification that the ambient clock time was changed.
     /// </summary>
     /// <param name="clock">The <see cref="IAmbientClock"/> whose time was changed.</param>
-    /// <param name="oldTicks">The old number of elapsed ticks.</param>
-    /// <param name="newTicks">The new number of elapsed ticks.</param>
+    /// <param name="oldTicks">The old number of elapsed ticks, in <see cref="TimeSpan"/> ticks.</param>
+    /// <param name="newTicks">The new number of elapsed ticks, in <see cref="TimeSpan"/> ticks.</param>
     /// <param name="oldUtcDateTime">The old UTC <see cref="DateTime"/>.</param>
     /// <param name="newUtcDateTime">The new UTC <see cref="DateTime"/>.</param>
     void TimeChanged(IAmbientClock clock, long oldTicks, long newTicks, DateTime oldUtcDateTime, DateTime newUtcDateTime);
@@ -28,14 +28,14 @@ public interface IAmbientClockTimeChangedNotificationSink
 /// </summary>
 /// <remarks>
 /// <pitch>How a virtual clock learns when a sink's next callback is due, so that it can position itself at that instant before notifying rather than jumping past it.  Without this, callbacks raised during a skip observe the time the skip ended instead of the time they were scheduled for.</pitch>
-/// <pledge>Reports the stopwatch tick count at which the sink's next callback is due, or null when nothing is scheduled.  Reads must be free of side effects and safe to call at any time, including from inside a time change notification; a virtual clock consults this repeatedly while advancing, and a sink that reschedules itself from within a callback is expected to report its new due time on the next read.  Returning a due time in the past is harmless: an advancing clock ignores any due time at or before its current position.</pledge>
+/// <pledge>Reports the tick count (in <see cref="TimeSpan"/> ticks) at which the sink's next callback is due, or null when nothing is scheduled.  Reads must be free of side effects and safe to call at any time, including from inside a time change notification; a virtual clock consults this repeatedly while advancing, and a sink that reschedules itself from within a callback is expected to report its new due time on the next read.  Returning a due time in the past is harmless: an advancing clock ignores any due time at or before its current position.</pledge>
 /// </remarks>
 internal interface IAmbientClockScheduledCallbackSource
 {
     /// <summary>
-    /// Gets the stopwatch tick count (in units of <see cref="System.Diagnostics.Stopwatch.Frequency"/>) at which the next callback is due, or null if no callback is scheduled.
+    /// Gets the tick count (in <see cref="TimeSpan"/> ticks, as <see cref="IAmbientClock.Ticks"/>) at which the next callback is due, or null if no callback is scheduled.
     /// </summary>
-    long? NextScheduledCallbackStopwatchTicks { get; }
+    long? NextScheduledCallbackTicks { get; }
 }
 /// <summary>
 /// An interface that abstracts an ambient clock which can be overridden in order to provide a different resolution or to artificially manipulate the current date-time and timing for testing.
@@ -46,7 +46,7 @@ internal interface IAmbientClockScheduledCallbackSource
 /// Swap in a controllable time source and everything that reads time through <see cref="AmbientClock"/> — timestamps, stopwatches, timers, timeouts, and timed cancellation — observes it, which makes time-dependent logic deterministically testable (pause time, skip it ahead) without sleeping.  There is deliberately no default realization: a null service means the system clock, at essentially zero overhead.
 /// </pitch>
 /// <pledge>
-/// <see cref="Ticks"/> and <see cref="UtcDateTime"/> are thread-safe views of the same virtual instant — ticks are measured in <see cref="System.Diagnostics.Stopwatch.Frequency"/> units and the two always agree and advance together.  Time moves only as the realization dictates, and every explicit change is announced to each registered <see cref="IAmbientClockTimeChangedNotificationSink"/> after it takes effect, per that interface's Pledge; a realization that changes time without notifying its sinks breaks the ambient timers built on it.
+/// <see cref="Ticks"/> and <see cref="UtcDateTime"/> are thread-safe views of the same virtual instant — ticks are <see cref="TimeSpan"/> ticks (100 nanoseconds) on every platform and the two always agree and advance together.  Time moves only as the realization dictates, and every explicit change is announced to each registered <see cref="IAmbientClockTimeChangedNotificationSink"/> after it takes effect, per that interface's Pledge; a realization that changes time without notifying its sinks breaks the ambient timers built on it.
 /// </pledge>
 /// <priority>
 /// 1. Zero cost when absent over a uniform abstraction: there is deliberately no default realization, so an unoverridden clock is a null service and every read falls through to the native system call.  A sibling shipping a system-clock default would be more uniform and would spare callers the null handling; it is rejected because every timestamp, stopwatch, timer, and timeout in the library reads through here, and none of them should pay an interface dispatch for a service that most processes never replace. (public)
@@ -56,7 +56,7 @@ internal interface IAmbientClockScheduledCallbackSource
 public interface IAmbientClock
 {
     /// <summary>
-    /// Gets the number of ticks elapsed.  Ticks must be measured in units of <see cref="System.Diagnostics.Stopwatch.Frequency"/>.
+    /// Gets the number of ticks elapsed.  Ticks are <see cref="TimeSpan"/> ticks (100 nanoseconds, <see cref="TimeSpan.TicksPerSecond"/> per second) on every platform.
     /// </summary>
     /// <remarks>
     /// This property is thread-safe.
