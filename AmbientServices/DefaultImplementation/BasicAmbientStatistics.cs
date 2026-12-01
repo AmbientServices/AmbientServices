@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Diagnostics;
 
 namespace AmbientServices;
 
@@ -14,7 +13,7 @@ namespace AmbientServices;
 /// <pledge><see cref="IAmbientStatistics"/></pledge>
 /// <plan>
 /// Two <see cref="ConcurrentDictionary{TKey,TValue}"/>s hold statistics and ratio-statistic descriptors keyed by ID; get-or-add races resolve through the dictionary (a losing creation is simply discarded), and each created statistic captures a removal callback so disposing it deregisters itself.  Get-or-add throws only when a requested ID is already taken by a read-only statistic, which cannot satisfy the writable return type.
-/// The built-in execution-time statistic is a read-only, computed statistic (elapsed <see cref="AmbientClock.Ticks"/> since construction) registered at construction and protected from removal.  Time-based statistics are regular statistics preconfigured with "seconds" units and a <see cref="Stopwatch.Frequency"/> adjustment.  Ratio units default from the operand statistics' units when not specified.  Nothing is persisted — all statistics reset with the process.
+/// The built-in execution-time statistic is a read-only, computed statistic (elapsed <see cref="AmbientClock.Ticks"/> since construction) registered at construction and protected from removal.  Time-based statistics are regular statistics preconfigured with "seconds" units and a <see cref="TimeSpan.TicksPerSecond"/> adjustment (raw samples in <see cref="TimeSpan"/> ticks), the same on every platform.  Ratio units default from the operand statistics' units when not specified.  Nothing is persisted — all statistics reset with the process.
 /// </plan>
 /// </remarks>
 [DefaultAmbientService]
@@ -79,7 +78,7 @@ internal class BasicAmbientStatistics : IAmbientStatistics
         )
     {
         return GetOrAddStatistic(type, id, name, description, replaceIfAlreadyExists, initialRawValue, minimumExpectedRawValue, maximumExpectedRawValue, 
-            "seconds", Stopwatch.Frequency, 
+            "seconds", IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment,
             temporalAggregationTypes, spatialAggregationTypes, preferredTemporalAggregationType, preferredSpatialAggregationType, missingSampleHandling);
     }
     public bool RemoveStatistic(string id)
@@ -232,7 +231,7 @@ internal class Statistic : IAmbientStatistic
 /// <remarks>
 /// <pitch>The always-available "how long has this been running" statistic, and the standard denominator for per-second rate ratios.</pitch>
 /// <pledge><see cref="IAmbientStatisticReader"/></pledge>
-/// <plan>Stores only the <see cref="AmbientClock.Ticks"/> value at construction and computes the current raw value as elapsed ticks on every read — no updates, no storage, inherently thread-safe; the <see cref="Stopwatch.Frequency"/> adjustment presents it in seconds.</plan>
+/// <plan>Stores only the <see cref="AmbientClock.Ticks"/> value at construction and computes the current raw value on every read as the elapsed clock ticks converted to <see cref="TimeSpan"/> ticks — no updates, no storage, inherently thread-safe; the <see cref="TimeSpan.TicksPerSecond"/> adjustment presents it in seconds, so the raw value and adjustment are the same on every platform even though the clock's own tick frequency is not.</plan>
 /// </remarks>
 internal class ProcessExecutionTimeStatistic : IAmbientStatisticReader
 {
@@ -256,13 +255,13 @@ internal class ProcessExecutionTimeStatistic : IAmbientStatisticReader
 
     public string? AdjustedUnits => "seconds";
 
-    public long CurrentRawValue => AmbientClock.Ticks - _startTime;
+    public long CurrentRawValue => TimeSpanUtilities.StopwatchTicksToTimeSpanTicks(AmbientClock.Ticks - _startTime);
 
     public long? ExpectedMinimumRawValue => 0;
 
     public long? ExpectedMaximumRawValue => null;
 
-    public double FixedFloatingPointAdjustment => Stopwatch.Frequency;
+    public double FixedFloatingPointAdjustment => IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment;
 
     public AggregationTypes TemporalAggregationTypes => AggregationTypes.MostRecent | AggregationTypes.Min | AggregationTypes.Max;
 

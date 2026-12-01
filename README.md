@@ -826,8 +826,9 @@ Each statistic keeps track of the measurement of one aspect of system performanc
 Statistics can be used to track memory allocated, time waited, minimum or maximum sizes or times, cache hits and misses, etc.
 Each statistic can be incremented or decremented, added-to, set to a new raw value, or conditionally set if it is a new minimum or maximum value.
 Ratios of two statistics or their changes can be used to track things like average sizes or times, events per second, bytes per second, cache hit ratios, etc.
-A statistic named `"ExecutionTime"` is defined by the system and holds the number of ticks elapsed since the process started.
-Ticks are in terms of the standard system Stopwatch.Frequency.  All operations are lock-free.  `Min` and `Max` statistics use an optimistic atomic update loop.
+A statistic named `"ExecutionTime"` is defined by the system and holds the time elapsed since the statistics system started.
+Every time-valued statistic, including `"ExecutionTime"` and every statistic from `GetOrAddTimeBasedStatistic`, holds raw samples in `TimeSpan` ticks (100 nanoseconds) with a `FixedFloatingPointAdjustment` of `TimeSpan.TicksPerSecond` (10,000,000, also available as `IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment`), so its adjusted value is in seconds and its raw samples mean the same thing on every platform.
+Update time-based statistics with `TimeSpan` ticks (such as `AmbientStopwatch.Elapsed.Ticks`), not with `AmbientClock.Ticks` or `Stopwatch` ticks, whose frequency differs between platforms (10,000,000 per second on Windows, 1,000,000,000 on Linux and macOS).  All operations are lock-free.  `Min` and `Max` statistics use an optimistic atomic update loop.
 
 ### Helpers
 The `IAmbientStatisticReader` interface provides read access to an individual statistic.
@@ -869,7 +870,7 @@ public class RequestType
         IAmbientStatistics? ambientStatistics = AmbientStatistics.Local;
         PendingRequests = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Raw, typeName + "-RequestsPending", "Pending Requests", "The number of requests currently executing", false, 0, null, null, "", 1.0);
         TotalRequests = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-TotalRequests", "Total Requests", "The total number of requests that have finished executing", false, 0, null, null, "", 1.0);
-        TotalProcessingTime = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-TotalProcessingTime", "Total Processing Time", "The total time spent processing requests (only includes completed requests)", false, 0, null, null, "seconds", Stopwatch.Frequency);
+        TotalProcessingTime = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-TotalProcessingTime", "Total Processing Time", "The total time spent processing requests (only includes completed requests)", false, 0, null, null, "seconds", IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment);
         Retries = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-Retries", "Retries", "The total number of retries", false, 0, null, null, "", 1.0);
         Failures = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-Failures", "Failures", "The total number of failures", false, 0, null, null, "", 1.0);
         Timeouts = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-Timeouts", "Timeouts", "The total number of timeouts", false, 0, null, null, "", 1.0);
@@ -953,7 +954,7 @@ public class RequestTracker : IDisposable
             {
                 _requestType.PendingRequests?.AddRaw(-1);
                 _requestType.TotalRequests?.IncrementRaw();
-                _requestType.TotalProcessingTime?.AddRaw(_stopwatch.ElapsedTicks);
+                _requestType.TotalProcessingTime?.AddRaw(_stopwatch.Elapsed.Ticks);   // time statistics are in TimeSpan ticks on every platform
             }
 
             // TODO: free unmanaged resources (unmanaged objects) and override finalizer
