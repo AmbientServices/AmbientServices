@@ -160,11 +160,6 @@ public sealed class AmbientBottleneckAccessor : IComparable<AmbientBottleneckAcc
     /// Gets number of <see cref="TimeSpan"/> ticks between the beginning and end of the access.
     /// </summary>
     public long AccessDurationTicks => ((_accessEndTimestamp >= long.MaxValue) ? AmbientClock.Ticks : _accessEndTimestamp) - AccessBeginTimestamp;
-    /// <summary>
-    /// Gets <see cref="AccessDurationTicks"/> in platform-dependent <see cref="System.Diagnostics.Stopwatch"/> ticks (<see cref="System.Diagnostics.Stopwatch.Frequency"/> per second), as before it was renamed.
-    /// </summary>
-    [Obsolete("Stopwatch ticks differ by platform; use AccessDurationTicks, which is in TimeSpan ticks on every platform")]
-    public long AccessDurationStopwatchTicks => TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(AccessDurationTicks);
 
     /// <summary>
     /// Constructs a single-access AmbientBottleneckAccessRecord for the specified bottleneck with access starting at the specified timestamp.
