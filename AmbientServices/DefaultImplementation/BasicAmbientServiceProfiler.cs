@@ -15,7 +15,7 @@ namespace AmbientServices;
 /// <pitch>The zero-configuration, in-process profiler used unless overridden.  It adds only a single <see cref="AsyncLocal{T}"/> read/write and a sink fan-out per switch, so it is cheap enough to leave on in production.</pitch>
 /// <pledge><see cref="IAmbientServiceProfiler"/></pledge>
 /// <plan>
-/// Holds the currently-active system for each call context in an <see cref="AsyncLocal{T}"/> of <see cref="CallContextActiveSystemData"/> (a struct, so a fresh context starts at the default/unattributed system as of the first switch).  On <see cref="SwitchSystem"/> it stamps the new system's start with <see cref="AmbientClock.Ticks"/>, replaces the active value, then synchronously notifies every registered <see cref="IAmbientServiceProfilerNotificationSink"/> with both the new and old start timestamps so each notification is a self-contained completed interval.  Sinks are held in a <see cref="ConcurrentHashSet{T}"/>; registration is idempotent.  No time math or grouping happens here — collectors do that from the broadcast intervals.
+/// Holds the currently-active system for each call context in an <see cref="AsyncLocal{T}"/> of <see cref="CallContextActiveSystemData"/> (a struct, so a fresh context starts at the default/unattributed system as of the first switch).  On <see cref="SwitchSystem"/> it stamps the new system's start with <see cref="AmbientClock.Microseconds"/>, replaces the active value, then synchronously notifies every registered <see cref="IAmbientServiceProfilerNotificationSink"/> with both the new and old start timestamps so each notification is a self-contained completed interval.  Sinks are held in a <see cref="ConcurrentHashSet{T}"/>; registration is idempotent.  No time math or grouping happens here — collectors do that from the broadcast intervals.
 /// </plan>
 /// <priority>
 /// <see cref="IAmbientServiceProfiler"/>
@@ -39,7 +39,7 @@ internal class BasicAmbientServiceProfiler : IAmbientServiceProfiler
     {
         CallContextActiveSystemData oldSystem = _activeSystem.Value;
         // value not yet initialized? // note that this is a struct so it can't be null, so we need to initialize this to the default value for the context, which apparently just started
-        if (oldSystem.RawGroup == null) oldSystem = new CallContextActiveSystemData(null, AmbientClock.Ticks);
+        if (oldSystem.RawGroup == null) oldSystem = new CallContextActiveSystemData(null, AmbientClock.Microseconds);
         CallContextActiveSystemData newSystem = new(system);
         _activeSystem.Value = newSystem;
         // call all the notification sinks
@@ -53,7 +53,7 @@ internal class BasicAmbientServiceProfiler : IAmbientServiceProfiler
         // Re-stamp the active system to the default, started now, with NO sink notification.  Not notifying is the whole
         // point: it discards the inherited [parentStart, now) span (the parent keeps its own copy and records that span
         // itself) instead of duplicating it onto every fork, which is what inflates the default group's aggregate time.
-        _activeSystem.Value = new CallContextActiveSystemData(null, AmbientClock.Ticks);
+        _activeSystem.Value = new CallContextActiveSystemData(null, AmbientClock.Microseconds);
     }
     public bool RegisterSystemSwitchedNotificationSink(IAmbientServiceProfilerNotificationSink sink)
     {
@@ -79,8 +79,8 @@ internal struct CallContextActiveSystemData
     /// </summary>
     internal string RawGroup { get; }
     /// <summary>
-    /// The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when this system or group became active.
-    /// Based on <see cref="AmbientClock.Ticks"/>.
+    /// The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when this system or group became active.
+    /// Based on <see cref="AmbientClock.Microseconds"/>.
     /// </summary>
     public long StartTimestamp { get; private set; }
 
@@ -91,13 +91,13 @@ internal struct CallContextActiveSystemData
     public CallContextActiveSystemData(string? system)
     {
         RawGroup = system ?? "";
-        StartTimestamp = AmbientClock.Ticks;
+        StartTimestamp = AmbientClock.Microseconds;
     }
     /// <summary>
     /// Constructs a CallContextActiveSystemData with the specified system (or system group) and start timestamp.
     /// </summary>
     /// <param name="system">The identifier for the active system (or system group).</param>
-    /// <param name="startTimestamp">The start timestamp, which presumably originated from a previous get of <see cref="AmbientClock.Ticks"/>.</param>
+    /// <param name="startTimestamp">The start timestamp, which presumably originated from a previous get of <see cref="AmbientClock.Microseconds"/>.</param>
     public CallContextActiveSystemData(string? system, long startTimestamp)
     {
         RawGroup = system ?? "";
@@ -106,7 +106,7 @@ internal struct CallContextActiveSystemData
 }
 
 /// <summary>
-/// A half-open <see cref="TimeSpan"/>-tick interval [<see cref="Start"/>, <see cref="End"/>) during which one system or system group was active in one call context.
+/// A half-open microsecond interval [<see cref="Start"/>, <see cref="End"/>) during which one system or system group was active in one call context.
 /// </summary>
 internal readonly struct TimestampInterval
 {
@@ -114,7 +114,7 @@ internal readonly struct TimestampInterval
     public long Start { get; }
     /// <summary>Gets the exclusive end timestamp.</summary>
     public long End { get; }
-    /// <summary>Gets the length of the interval in <see cref="TimeSpan"/> ticks (never negative for a valid interval).</summary>
+    /// <summary>Gets the length of the interval in microseconds (never negative for a valid interval).</summary>
     public long Length => End - Start;
     /// <summary>Constructs a TimestampInterval.</summary>
     public TimestampInterval(long start, long end)
@@ -143,8 +143,8 @@ internal sealed class ServiceProfileSampleCollector
     /// Records a completed interval for the system just ended in the specified call context and marks the new system active.
     /// </summary>
     /// <param name="contextKey">An opaque marker identifying the call context the switch happened in.</param>
-    /// <param name="oldStart">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the just-ended system became active.</param>
-    /// <param name="newStart">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the new system became active (the end of the just-ended interval).</param>
+    /// <param name="oldStart">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the just-ended system became active.</param>
+    /// <param name="newStart">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the new system became active (the end of the just-ended interval).</param>
     /// <param name="newGroup">The (already group-transformed) system that is now active.</param>
     /// <param name="endedGroup">The (already group-transformed) system that just ended, as known to the call context that ran it.  Delivered with the event so concurrent forked contexts are attributed correctly even when they share an inherited <paramref name="contextKey"/>.</param>
     /// <param name="revisedEndedGroup">An optional (already group-transformed) replacement identity for the just-ended system that overrides <paramref name="endedGroup"/>, or null to use <paramref name="endedGroup"/>.</param>
@@ -200,7 +200,7 @@ internal sealed class ServiceProfileSampleCollector
         {
             long total = 0;
             foreach (TimestampInterval interval in kvp.Value) total += interval.Length;
-            yield return new AmbientServiceProfilerAccumulator(kvp.Key, total, UnionTicks(kvp.Value), kvp.Value.Count);
+            yield return new AmbientServiceProfilerAccumulator(kvp.Key, total, UnionMicroseconds(kvp.Value), kvp.Value.Count);
         }
     }
     private void AddInterval(string group, long start, long end)
@@ -210,7 +210,7 @@ internal sealed class ServiceProfileSampleCollector
     /// <summary>
     /// Computes the total length of the union of the specified intervals (overlapping intervals counted once) using an order-independent sweep-line merge.  The list is sorted in place.
     /// </summary>
-    internal static long UnionTicks(List<TimestampInterval> intervals)
+    internal static long UnionMicroseconds(List<TimestampInterval> intervals)
     {
         if (intervals.Count == 0) return 0;
         intervals.Sort((a, b) => a.Start.CompareTo(b.Start));
@@ -257,7 +257,7 @@ internal class ProcessOrSingleTimeWindowServiceProfiler : IAmbientServiceProfile
 
     public string ScopeName { get; }
 
-    public IEnumerable<AmbientServiceProfilerAccumulator> ProfilerStatistics => _collector.GetStatistics(false, AmbientClock.Ticks);
+    public IEnumerable<AmbientServiceProfilerAccumulator> ProfilerStatistics => _collector.GetStatistics(false, AmbientClock.Microseconds);
 
     public ProcessOrSingleTimeWindowServiceProfiler(IAmbientServiceProfiler metrics, string scopeName, Regex? systemGroupTransform)
     {
@@ -290,9 +290,9 @@ internal class ProcessOrSingleTimeWindowServiceProfiler : IAmbientServiceProfile
     /// Note that the previously-executing system may or may not be revised at this time.
     /// Such revisions can be used to distinguish between processing that resulted in success or failure, or other similar outcomes that the notifier wishes to distinguish.
     /// </remarks>
-    /// <param name="newSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the new system started.</param>
+    /// <param name="newSystemStartTimestamp">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the new system started.</param>
     /// <param name="newSystem">The identifier for the system that is starting to run.</param>
-    /// <param name="oldSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the old system started running.</param>
+    /// <param name="oldSystemStartTimestamp">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the old system started running.</param>
     /// <param name="oldSystem">The identifier for the system that has just finished running, as known to the call context that ran it; used to attribute the completed interval.</param>
     /// <param name="revisedOldSystem">An optional revised name for the system that has just finished running that overrides <paramref name="oldSystem"/>, or null if the identifier for the old system does not need revising.</param>
     public void OnSystemSwitched(long newSystemStartTimestamp, string newSystem, long oldSystemStartTimestamp, string oldSystem, string? revisedOldSystem = null)
@@ -339,7 +339,7 @@ internal class ProcessOrSingleTimeWindowServiceProfiler : IAmbientServiceProfile
     {
         _profiler.DeregisterSystemSwitchedNotificationSink(this);
         // now that we have an end, add the time spent on each still-active system to the collection
-        _collector.FinalizeActive(AmbientClock.Ticks);
+        _collector.FinalizeActive(AmbientClock.Microseconds);
     }
 }
 
@@ -361,9 +361,9 @@ internal class ScopeOnSystemSwitchedDistributor : IAmbientServiceProfilerNotific
     /// Note that the previously-executing system may or may not be revised at this time.
     /// Such revisions can be used to distinguish between processing that resulted in success or failure, or other similar outcomes that the notifier wishes to distinguish.
     /// </remarks>
-    /// <param name="newSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the new system started.</param>
+    /// <param name="newSystemStartTimestamp">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the new system started.</param>
     /// <param name="newSystem">The identifier for the system that is starting to run.</param>
-    /// <param name="oldSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the old system started running.</param>
+    /// <param name="oldSystemStartTimestamp">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the old system started running.</param>
     /// <param name="oldSystem">The identifier for the system that has just finished running, as known to the call context that ran it; used to attribute the completed interval.</param>
     /// <param name="revisedOldSystem">An optional revised name for the system that has just finished running that overrides <paramref name="oldSystem"/>, or null if the identifier for the old system does not need revising.</param>
     public void OnSystemSwitched(long newSystemStartTimestamp, string newSystem, long oldSystemStartTimestamp, string oldSystem, string? revisedOldSystem = null)
@@ -403,7 +403,7 @@ internal class CallContextServiceProfiler : IAmbientServiceProfile, IAmbientServ
 
     public string ScopeName { get; }
 
-    public IEnumerable<AmbientServiceProfilerAccumulator> ProfilerStatistics => _collector.GetStatistics(true, AmbientClock.Ticks);
+    public IEnumerable<AmbientServiceProfilerAccumulator> ProfilerStatistics => _collector.GetStatistics(true, AmbientClock.Microseconds);
 
     /// <summary>
     /// Constructs a CallContextServiceProfiler.
@@ -422,7 +422,7 @@ internal class CallContextServiceProfiler : IAmbientServiceProfile, IAmbientServ
         // seed the active system for the creating call context so a read before the first switch reports the starting system
         object contextKey = new();
         _callContextKey.Value = contextKey;
-        _collector.SeedActive(contextKey, ProcessOrSingleTimeWindowServiceProfiler.GroupSystem(_systemGroupTransform, startSystem), AmbientClock.Ticks);
+        _collector.SeedActive(contextKey, ProcessOrSingleTimeWindowServiceProfiler.GroupSystem(_systemGroupTransform, startSystem), AmbientClock.Microseconds);
         distributor.RegisterSystemSwitchedNotificationSink(this);
     }
     /// <summary>
@@ -433,9 +433,9 @@ internal class CallContextServiceProfiler : IAmbientServiceProfile, IAmbientServ
     /// Note that the previously-executing system may or may not be revised at this time.
     /// Such revisions can be used to distinguish between processing that resulted in success or failure, or other similar outcomes that the notifier wishes to distinguish.
     /// </remarks>
-    /// <param name="newSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the new system started.</param>
+    /// <param name="newSystemStartTimestamp">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the new system started.</param>
     /// <param name="newSystem">The identifier for the system that is starting to run.</param>
-    /// <param name="oldSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the old system started running.</param>
+    /// <param name="oldSystemStartTimestamp">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the old system started running.</param>
     /// <param name="oldSystem">The identifier for the system that has just finished running, as known to the call context that ran it; used to attribute the completed interval.</param>
     /// <param name="revisedOldSystem">An optional revised name for the system that has just finished running that overrides <paramref name="oldSystem"/>, or null if the identifier for the old system does not need revising.</param>
     public void OnSystemSwitched(long newSystemStartTimestamp, string newSystem, long oldSystemStartTimestamp, string oldSystem, string? revisedOldSystem = null)

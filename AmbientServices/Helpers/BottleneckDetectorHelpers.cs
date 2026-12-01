@@ -33,7 +33,7 @@ public class AmbientBottleneck
     /// </summary>
     public AmbientBottleneckUtilizationAlgorithm UtilizationAlgorithm { get; private set; }
     /// <summary>
-    /// Whether or not this bottleneck is measured automatically using elapsed time (in <see cref="TimeSpan"/> ticks).
+    /// Whether or not this bottleneck is measured automatically using elapsed time (in microseconds).
     /// If not automatic, no usage will be recorded unless either <see cref="AmbientBottleneckAccessor.SetUsage"/> or <see cref="AmbientBottleneckAccessor.AddUsage"/> is called.
     /// </summary>
     public bool Automatic { get; private set; }
@@ -43,7 +43,7 @@ public class AmbientBottleneck
     public string Description { get; private set; }
     /// <summary>
     /// The limit that is enforced, if any.  See <see cref="AmbientBottleneckUtilizationAlgorithm"/> for what this value means.
-    /// For automatic bottlenecks, the limit is in terms of <see cref="TimeSpan"/> ticks.
+    /// For automatic bottlenecks, the limit is in terms of microseconds.
     /// </summary>
     public double? Limit { get; private set; }
     /// <summary>
@@ -57,7 +57,7 @@ public class AmbientBottleneck
     /// <param name="utilizationAlgorithm">An <see cref="AmbientBottleneckUtilizationAlgorithm"/> indicating the algorithm to use to calculate the utilization.</param>
     /// <param name="automatic">Whether or not the bottleneck's usage is measured automatically or using <see cref="AmbientBottleneckAccessor.SetUsage"/> or <see cref="AmbientBottleneckAccessor.AddUsage"/>.</param>
     /// <param name="description">A description of the bottleneck.</param>
-    /// <param name="limit">An optional limit (for automatic bottlenecks, in <see cref="TimeSpan"/> ticks).</param>
+    /// <param name="limit">An optional limit (for automatic bottlenecks, in microseconds).</param>
     /// <param name="limitPeriod">A <see cref="TimeSpan"/> indicating the period during which the limit is applied.</param>
     public AmbientBottleneck(string id, AmbientBottleneckUtilizationAlgorithm utilizationAlgorithm, bool automatic, string description, double? limit = null, TimeSpan? limitPeriod = null)
     {

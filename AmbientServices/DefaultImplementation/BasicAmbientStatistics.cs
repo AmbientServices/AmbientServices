@@ -13,7 +13,7 @@ namespace AmbientServices;
 /// <pledge><see cref="IAmbientStatistics"/></pledge>
 /// <plan>
 /// Two <see cref="ConcurrentDictionary{TKey,TValue}"/>s hold statistics and ratio-statistic descriptors keyed by ID; get-or-add races resolve through the dictionary (a losing creation is simply discarded), and each created statistic captures a removal callback so disposing it deregisters itself.  Get-or-add throws only when a requested ID is already taken by a read-only statistic, which cannot satisfy the writable return type.
-/// The built-in execution-time statistic is a read-only, computed statistic (elapsed <see cref="AmbientClock.Ticks"/> since construction) registered at construction and protected from removal.  Time-based statistics are regular statistics preconfigured with "seconds" units and a <see cref="TimeSpan.TicksPerSecond"/> adjustment (raw samples in <see cref="TimeSpan"/> ticks), the same on every platform.  Ratio units default from the operand statistics' units when not specified.  Nothing is persisted — all statistics reset with the process.
+/// The built-in execution-time statistic is a read-only, computed statistic (elapsed <see cref="AmbientClock.Microseconds"/> since construction) registered at construction and protected from removal.  Time-based statistics are regular statistics preconfigured with "seconds" units and a <see cref="TimeSpan.TicksPerSecond"/> adjustment (raw samples in <see cref="TimeSpan"/> ticks), the same on every platform.  Ratio units default from the operand statistics' units when not specified.  Nothing is persisted — all statistics reset with the process.
 /// </plan>
 /// </remarks>
 [DefaultAmbientService]
@@ -231,7 +231,7 @@ internal class Statistic : IAmbientStatistic
 /// <remarks>
 /// <pitch>The always-available "how long has this been running" statistic, and the standard denominator for per-second rate ratios.</pitch>
 /// <pledge><see cref="IAmbientStatisticReader"/></pledge>
-/// <plan>Stores only the <see cref="AmbientClock.Ticks"/> value at construction and computes the current raw value on every read as the elapsed clock ticks, which are <see cref="TimeSpan"/> ticks on every platform — no updates, no storage, inherently thread-safe; the <see cref="TimeSpan.TicksPerSecond"/> adjustment presents it in seconds.</plan>
+/// <plan>Stores only the <see cref="AmbientClock.Microseconds"/> value at construction and computes the current raw value on every read as the elapsed clock microseconds, the same unit on every platform — no updates, no storage, inherently thread-safe; the 1,000,000 adjustment presents it in seconds.</plan>
 /// </remarks>
 internal class ProcessExecutionTimeStatistic : IAmbientStatisticReader
 {
@@ -240,7 +240,7 @@ internal class ProcessExecutionTimeStatistic : IAmbientStatisticReader
     public ProcessExecutionTimeStatistic(IAmbientStatistics statisticsSet)
     {
         StatisticsSet = statisticsSet;
-        _startTime = AmbientClock.Ticks;
+        _startTime = AmbientClock.Microseconds;
     }
 
     public IAmbientStatistics StatisticsSet { get; }
@@ -255,7 +255,7 @@ internal class ProcessExecutionTimeStatistic : IAmbientStatisticReader
 
     public string? AdjustedUnits => "seconds";
 
-    public long CurrentRawValue => AmbientClock.Ticks - _startTime;
+    public long CurrentRawValue => AmbientClock.Microseconds - _startTime;
 
     public long? ExpectedMinimumRawValue => 0;
 

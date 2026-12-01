@@ -38,7 +38,7 @@ public class Pseudorandom : IEquatable<Pseudorandom>
     /// Gets a thread-safe non-repeating seed to initialize a <see cref="Pseudorandom"/>, attempting to avoid using the same seed as much as possible.
     /// Uses timing information including the high frequency performance counter from <see cref="System.Diagnostics.Stopwatch"/> to get increase the randomness of the seed.
     /// </summary>
-    private static ulong NextGlobalSeed => (ulong)((_startTickCount + _stopwatch.ElapsedTicks) ^ System.Threading.Interlocked.Increment(ref _rotator));   // note that, yes, the stopwatch ticks are in different units than the environment ticks they're being added to, but we don't care about that here
+    private static ulong NextGlobalSeed => (ulong)((_startTickCount + _stopwatch.ElapsedMicroseconds) ^ System.Threading.Interlocked.Increment(ref _rotator));   // note that, yes, the stopwatch ticks are in different units than the environment ticks they're being added to, but we don't care about that here
     /// <summary>
     /// Gets a new <see cref="Pseudorandom"/> using a thread-safe seed generator.
     /// Getting even a single random number through this property is very efficient.

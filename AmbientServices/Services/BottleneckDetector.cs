@@ -90,7 +90,7 @@ public enum AmbientBottleneckUtilizationAlgorithm
     /// </summary>
     Zero,
     /// <summary>
-    /// Utilization will be computed as (<see cref="AmbientBottleneckAccessor.LimitUsed"/> / <see cref="AmbientBottleneckAccessor.AccessDurationTicks"/>) / ((<see cref="AmbientBottleneck.Limit"/> ?? 1.0) / (<see cref="AmbientBottleneck.LimitPeriod"/>?.Ticks ?? 1.0)).
+    /// Utilization will be computed as (<see cref="AmbientBottleneckAccessor.LimitUsed"/> / <see cref="AmbientBottleneckAccessor.AccessDurationMicroseconds"/>) / ((<see cref="AmbientBottleneck.Limit"/> ?? 1.0) / (<see cref="AmbientBottleneck.LimitPeriod"/> in microseconds ?? 1.0)).
     /// </summary>
     Linear,
     /// <summary>
@@ -113,7 +113,7 @@ public enum AmbientBottleneckUtilizationAlgorithm
 /// Property reads and usage updates are thread-safe; disposal ends the access exactly once and notifies the owning detector, which fans the completed access out to its exit sinks.
 /// </pledge>
 /// <plan>
-/// Mutable state (end timestamp, access count, limit used, utilization) lives in fields updated with <see cref="System.Threading.Interlocked"/> (plus <see cref="AmbientServices.Utilities.InterlockedUtilities"/> optimistic adds for the double); an end timestamp of <see cref="long.MaxValue"/> marks an in-progress access, in which case duration is measured against <see cref="AmbientClock.Ticks"/> on read.
+/// Mutable state (end timestamp, access count, limit used, utilization) lives in fields updated with <see cref="System.Threading.Interlocked"/> (plus <see cref="AmbientServices.Utilities.InterlockedUtilities"/> optimistic adds for the double); an end timestamp of <see cref="long.MaxValue"/> marks an in-progress access, in which case duration is measured against <see cref="AmbientClock.Microseconds"/> on read.
 /// Utilization derives from the bottleneck's <see cref="AmbientBottleneckUtilizationAlgorithm"/>: Linear compares the rate of limit usage over the access duration against the declared limit per limit-period; ExponentialLimitApproach maps the same rate through an asymptotic curve that never exceeds one, for bottlenecks with no known hard limit.
 /// The internal <c>Split</c>/<c>Combine</c> operations exist for windowed surveys: Split clips an access at a window boundary (charging each window only the usage that occurred within it, using window-start snapshots for manual usage) and Combine merges same-bottleneck records by unioning time ranges, summing usage, and recomputing utilization over the merged span.
 /// </plan>
@@ -145,7 +145,7 @@ public sealed class AmbientBottleneckAccessor : IComparable<AmbientBottleneckAcc
     /// </summary>
     public long AccessCount => _accessCount;
     /// <summary>
-    /// Gets the amount of the limit which was used.  For an automatic bottleneck, whose usage is its elapsed time, this is in <see cref="TimeSpan"/> ticks (100 nanoseconds) on every platform.
+    /// Gets the amount of the limit which was used.  For an automatic bottleneck, whose usage is its elapsed time, this is in microseconds on every platform.
     /// </summary>
     public double LimitUsed => _limitUsed;
     /// <summary>
@@ -157,9 +157,9 @@ public sealed class AmbientBottleneckAccessor : IComparable<AmbientBottleneckAcc
     /// </remarks>
     public double Utilization => _utilization;
     /// <summary>
-    /// Gets number of <see cref="TimeSpan"/> ticks between the beginning and end of the access.
+    /// Gets the number of microseconds between the beginning and end of the access.
     /// </summary>
-    public long AccessDurationTicks => ((_accessEndTimestamp >= long.MaxValue) ? AmbientClock.Ticks : _accessEndTimestamp) - AccessBeginTimestamp;
+    public long AccessDurationMicroseconds => ((_accessEndTimestamp >= long.MaxValue) ? AmbientClock.Microseconds : _accessEndTimestamp) - AccessBeginTimestamp;
 
     /// <summary>
     /// Constructs a single-access AmbientBottleneckAccessRecord for the specified bottleneck with access starting at the specified timestamp.
@@ -229,14 +229,14 @@ public sealed class AmbientBottleneckAccessor : IComparable<AmbientBottleneckAcc
         System.Threading.Interlocked.Exchange(ref _utilization, ComputeUtilization(Bottleneck.UtilizationAlgorithm, _accessEndTimestamp - AccessBeginTimestamp, _limitUsed, Bottleneck.Limit, Bottleneck.LimitPeriod));
     }
 
-    private static double ComputeUtilization(AmbientBottleneckUtilizationAlgorithm limitType, long totalTicks, double limitUsed, double? limit, TimeSpan? limitPeriod)
+    private static double ComputeUtilization(AmbientBottleneckUtilizationAlgorithm limitType, long totalMicroseconds, double limitUsed, double? limit, TimeSpan? limitPeriod)
     {
         if (limit == null || Math.Abs(limit.Value) < 1) limit = 1.0;
-        double limitPeriodTicks = (limitPeriod == null) ? 1.0 : limitPeriod.Value.Ticks;
-        if (totalTicks < 1) totalTicks = 1;
+        double limitPeriodMicroseconds = (limitPeriod == null) ? 1.0 : TimeSpanUtilities.TimeSpanToMicroseconds(limitPeriod.Value);
+        if (totalMicroseconds < 1) totalMicroseconds = 1;
         double result = limitType switch {
-            AmbientBottleneckUtilizationAlgorithm.Linear => (1.0 * limitUsed / totalTicks) / (1.0 * limit.Value / limitPeriodTicks),
-            AmbientBottleneckUtilizationAlgorithm.ExponentialLimitApproach => 1.0 - 1.0 / (2.0 * limitUsed / totalTicks + 1.0),
+            AmbientBottleneckUtilizationAlgorithm.Linear => (1.0 * limitUsed / totalMicroseconds) / (1.0 * limit.Value / limitPeriodMicroseconds),
+            AmbientBottleneckUtilizationAlgorithm.ExponentialLimitApproach => 1.0 - 1.0 / (2.0 * limitUsed / totalMicroseconds + 1.0),
             _ => 0.0,
         };
         return result;
@@ -247,7 +247,7 @@ public sealed class AmbientBottleneckAccessor : IComparable<AmbientBottleneckAcc
     /// </summary>
     public void Dispose()
     {
-        System.Threading.Interlocked.Exchange(ref _accessEndTimestamp, AmbientClock.Ticks);
+        System.Threading.Interlocked.Exchange(ref _accessEndTimestamp, AmbientClock.Microseconds);
         if (Bottleneck.Automatic && _accessCount == 0)
         {
             System.Threading.Interlocked.Exchange(ref _accessCount, 1);
@@ -258,14 +258,14 @@ public sealed class AmbientBottleneckAccessor : IComparable<AmbientBottleneckAcc
         GC.SuppressFinalize(this);
     }
 
-    internal (AmbientBottleneckAccessor, AmbientBottleneckAccessor?) Split(long oldWindowBeginTicks, long splitTicks, long windowStartAccessCount, double windowStartLimitUsage)
+    internal (AmbientBottleneckAccessor, AmbientBottleneckAccessor?) Split(long oldWindowBeginMicroseconds, long splitMicroseconds, long windowStartAccessCount, double windowStartLimitUsage)
     {
         long accessCount;
         double limitUsedSoFar;
         if (Bottleneck.Automatic)
         {
             accessCount = _accessCount;
-            limitUsedSoFar = ((_accessEndTimestamp >= long.MaxValue) ? splitTicks : _accessEndTimestamp)
+            limitUsedSoFar = ((_accessEndTimestamp >= long.MaxValue) ? splitMicroseconds : _accessEndTimestamp)
                 - AccessBeginTimestamp - windowStartLimitUsage;
         }
         else
@@ -275,12 +275,12 @@ public sealed class AmbientBottleneckAccessor : IComparable<AmbientBottleneckAcc
         }
         // the old part will be the usage that has occurred since the last window started and will be clipped to the old window
         AmbientBottleneckAccessor oldPart = new( _owner, Bottleneck, 
-            Math.Max(AccessBeginTimestamp, oldWindowBeginTicks), splitTicks,
+            Math.Max(AccessBeginTimestamp, oldWindowBeginMicroseconds), splitMicroseconds,
             accessCount, limitUsedSoFar);
         // is this entry *not* still open?  // the entry is *not* still open, but it could have span multiple windows earlier, so while we're not going to copy it forward to this window, we are going to adjust values to represent usage within that window
         if (_accessEndTimestamp < long.MaxValue) return (oldPart, null);
         // else the new part will exist, and it will use the fork time as the start
-        AmbientBottleneckAccessor newPart = new(_owner, Bottleneck, splitTicks, splitTicks, 0, 0);
+        AmbientBottleneckAccessor newPart = new(_owner, Bottleneck, splitMicroseconds, splitMicroseconds, 0, 0);
         return (oldPart, newPart);
     }
     internal AmbientBottleneckAccessor Combine(AmbientBottleneckAccessor that)
@@ -288,19 +288,19 @@ public sealed class AmbientBottleneckAccessor : IComparable<AmbientBottleneckAcc
         if (Bottleneck != that.Bottleneck) throw new ArgumentException("The bottlenecks must be the same in order to combine!", nameof(that));
         return Combine(that.AccessBeginTimestamp, that._accessEndTimestamp, that._accessCount, that._limitUsed);
     }
-    internal AmbientBottleneckAccessor Combine(long accessBeginTicks, long accessEndTicks, long accessCount, double limitUsed)
+    internal AmbientBottleneckAccessor Combine(long accessBeginMicroseconds, long accessEndMicroseconds, long accessCount, double limitUsed)
     {
-        long beginTicks = Math.Min(AccessBeginTimestamp, accessBeginTicks);
-        long endTicks = Math.Max(_accessEndTimestamp, accessEndTicks);
+        long beginMicroseconds = Math.Min(AccessBeginTimestamp, accessBeginMicroseconds);
+        long endMicroseconds = Math.Max(_accessEndTimestamp, accessEndMicroseconds);
         double sumLimitUsed = _limitUsed + limitUsed;
         // if the access hasn't finished, compute everything as if it finished right now
-        long totalTicks = (endTicks >= long.MaxValue) ? (AmbientClock.Ticks - beginTicks) : (endTicks - beginTicks);
-        if (totalTicks == 0) totalTicks = 1;    // make sure total ticks is not zero to avoid a divide by zero exception (note that we allow negative values--they shouldn't be possible for time, but we have a test case that at least makes sure they don't crash)
+        long totalMicroseconds = (endMicroseconds >= long.MaxValue) ? (AmbientClock.Microseconds - beginMicroseconds) : (endMicroseconds - beginMicroseconds);
+        if (totalMicroseconds == 0) totalMicroseconds = 1;    // make sure total microseconds is not zero to avoid a divide by zero exception (note that we allow negative values--they shouldn't be possible for time, but we have a test case that at least makes sure they don't crash)
         double limitProportionUsed = // if the usage is equal to the limit and the range is equal to the period, 1.0 should be the result
-            ComputeUtilization(Bottleneck.UtilizationAlgorithm, totalTicks, sumLimitUsed, Bottleneck.Limit, Bottleneck.LimitPeriod);
-        return new AmbientBottleneckAccessor(_owner, Bottleneck, beginTicks)
+            ComputeUtilization(Bottleneck.UtilizationAlgorithm, totalMicroseconds, sumLimitUsed, Bottleneck.Limit, Bottleneck.LimitPeriod);
+        return new AmbientBottleneckAccessor(_owner, Bottleneck, beginMicroseconds)
         {
-            _accessEndTimestamp = endTicks,
+            _accessEndTimestamp = endMicroseconds,
             _accessCount = accessCount,
             _limitUsed = limitUsed,
             _utilization = limitProportionUsed

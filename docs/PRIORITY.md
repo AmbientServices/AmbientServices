@@ -28,7 +28,7 @@ Every service may be missing or suppressed, and the answer to a missing service 
 
 ## 4. Deterministic testability over runtime directness *(public)*
 
-Time, cancellation, and every service reach the code through an indirection that a test can replace for its own call context only. This is why `AmbientClock.UtcNow` and `AmbientClock.Ticks` are mandatory in place of `DateTime.UtcNow` and `Stopwatch`, why timers route through `AmbientEventTimer`, and why overrides are call-context-scoped rather than global — a suite must be able to run every test concurrently, repeatedly, in one process, with no test able to observe another's substitutions.
+Time, cancellation, and every service reach the code through an indirection that a test can replace for its own call context only. This is why `AmbientClock.UtcNow` and `AmbientClock.Microseconds` are mandatory in place of `DateTime.UtcNow` and `Stopwatch`, why timers route through `AmbientEventTimer`, and why overrides are call-context-scoped rather than global — a suite must be able to run every test concurrently, repeatedly, in one process, with no test able to observe another's substitutions.
 
 *What this costs:* an indirection on every timing path, `AsyncLocal` reads in hot paths, and a rule that is easy to violate accidentally by reaching for the framework API directly.
 

@@ -70,26 +70,32 @@ public class TestTimeSpanUtilities
 
         foreach (long offset in new long[] { 0, 1, 100, 100000, 10000000000, 100000000000000 })
         {
-            Assert.AreEqual(baseTicks + offset, TimeSpanUtilities.TimestampToDateTime(TimeSpanUtilities.DateTimeToTimestamp(baseTicks + offset)));
+            // DateTime ticks convert to whole microseconds (floored), so only whole microseconds survive the round trip
+            long dateTimeTicks = baseTicks + offset;
+            long flooredToMicrosecond = TimeSpanUtilities.TimestampToDateTime(TimeSpanUtilities.DateTimeToTimestamp(dateTimeTicks));
+            Assert.IsLessThanOrEqualTo(dateTimeTicks, flooredToMicrosecond);
+            Assert.IsGreaterThan(dateTimeTicks - 10, flooredToMicrosecond);
+            Assert.AreEqual(flooredToMicrosecond, TimeSpanUtilities.TimestampToDateTime(TimeSpanUtilities.DateTimeToTimestamp(flooredToMicrosecond)));
         }
     }
     /// <summary>
     /// Five seconds between two timestamps is five seconds between the converted times on EITHER side of the baseline: a clock started before the baseline
     /// (a paused clock created before <see cref="TimeSpanUtilities"/> was first used) once measured 4.9999999 s wherever the conversion divided (Linux's 1 GHz stopwatch).
-    /// Timestamps are TimeSpan ticks now, so the conversions are exact offsets, but the property still holds and is still pinned.
+    /// Timestamps are microseconds now, so the conversions are exact multiples, but the property still holds and is still pinned.
     /// </summary>
     [TestMethod]
     public void TimestampDistancesSurviveConversionOnEitherSideOfTheBaseline()
     {
-        long fiveSeconds = TimeSpan.FromSeconds(5).Ticks;
-        long now = TimeSpanUtilities.SystemTicks();
-        long beforeBaseline = now - TimeSpan.FromHours(1).Ticks;    // the baseline was captured when this process first used the type, well within the last hour
+        long fiveSeconds = 5_000_000;       // in microseconds
+        long fiveSecondsTicks = TimeSpan.FromSeconds(5).Ticks;
+        long now = TimeSpanUtilities.SystemMicroseconds();
+        long beforeBaseline = now - 3_600_000_000;    // the baseline was captured when this process first used the type, well within the last hour
         for (long offset = 0; offset < 1000; ++offset)
         {
             foreach (long start in new[] { beforeBaseline - offset, now + offset })
             {
                 long elapsed = TimeSpanUtilities.TimestampToDateTime(start + fiveSeconds) - TimeSpanUtilities.TimestampToDateTime(start);
-                Assert.AreEqual(fiveSeconds, elapsed, $"start={start}, now={now}, Stopwatch.Frequency={Stopwatch.Frequency}");
+                Assert.AreEqual(fiveSecondsTicks, elapsed, $"start={start}, now={now}, Stopwatch.Frequency={Stopwatch.Frequency}");
             }
         }
         long utcNow = DateTime.UtcNow.Ticks;
@@ -98,28 +104,36 @@ public class TestTimeSpanUtilities
         {
             foreach (long start in new[] { beforeBaselineTicks - offset, utcNow + offset })
             {
-                long elapsed = TimeSpanUtilities.DateTimeToTimestamp(start + fiveSeconds) - TimeSpanUtilities.DateTimeToTimestamp(start);
+                long elapsed = TimeSpanUtilities.DateTimeToTimestamp(start + fiveSecondsTicks) - TimeSpanUtilities.DateTimeToTimestamp(start);
                 Assert.AreEqual(fiveSeconds, elapsed, $"start={start}, utcNow={utcNow}, Stopwatch.Frequency={Stopwatch.Frequency}");
             }
         }
     }
     /// <summary>
-    /// The system timestamp reaches callers in TimeSpan ticks on every platform: it advances at <see cref="TimeSpan.TicksPerSecond"/> per second, whatever <see cref="Stopwatch.Frequency"/> is.
+    /// The system timestamp reaches callers in microseconds on every platform: it advances at 1,000,000 per second, whatever <see cref="Stopwatch.Frequency"/> is.
     /// </summary>
     [TestMethod]
-    public void SystemTicksAreTimeSpanTicks()
+    public void SystemMicrosecondsAreMicroseconds()
     {
         long rawBefore = Stopwatch.GetTimestamp();
-        long before = TimeSpanUtilities.SystemTicks();
-        long after = TimeSpanUtilities.SystemTicks();
+        long before = TimeSpanUtilities.SystemMicroseconds();
+        long after = TimeSpanUtilities.SystemMicroseconds();
         long rawAfter = Stopwatch.GetTimestamp();
         Assert.IsGreaterThanOrEqualTo(before, after);
-        Assert.IsGreaterThanOrEqualTo(TimeSpanUtilities.FlooredScale(rawBefore, TimeSpan.TicksPerSecond, Stopwatch.Frequency), before);
-        Assert.IsLessThanOrEqualTo(TimeSpanUtilities.FlooredScale(rawAfter, TimeSpan.TicksPerSecond, Stopwatch.Frequency), after);
+        Assert.IsGreaterThanOrEqualTo(TimeSpanUtilities.FlooredScale(rawBefore, 1_000_000, Stopwatch.Frequency), before);
+        Assert.IsLessThanOrEqualTo(TimeSpanUtilities.FlooredScale(rawAfter, 1_000_000, Stopwatch.Frequency), after);
     }
     /// <summary>
     /// The scaling is exact, floored, and does not overflow at long uptimes for any frequency, including ones that share few factors with 10^7 (the old 3,579,545 Hz ACPI timer) and the 1 GHz Linux and macOS stopwatch.
     /// </summary>
+    [TestMethod]
+    public void TimeSpanAndMicrosecondConversions()
+    {
+        Assert.AreEqual(TimeSpan.FromMilliseconds(1.5), TimeSpanUtilities.MicrosecondsToTimeSpan(1_500));
+        Assert.AreEqual(1_500, TimeSpanUtilities.TimeSpanToMicroseconds(TimeSpan.FromMilliseconds(1.5)));
+        Assert.AreEqual(1, TimeSpanUtilities.TimeSpanToMicroseconds(TimeSpan.FromTicks(19)));     // floored
+        Assert.AreEqual(-2, TimeSpanUtilities.TimeSpanToMicroseconds(TimeSpan.FromTicks(-11)));   // floored, not truncated
+    }
     [TestMethod]
     public void FlooredScaleIsExactWithoutOverflow()
     {

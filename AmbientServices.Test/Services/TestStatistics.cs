@@ -16,7 +16,7 @@ public class TestStatistics
     {
         Assert.IsNotNull(AmbientStatistics);
 
-        double timeUnitsPerSecond = TimeSpan.TicksPerSecond;    // time statistics are in TimeSpan ticks on every platform
+        double timeUnitsPerSecond = 1_000_000;    // time statistics are in microseconds on every platform
         long startTime = _AmbientStatistics.Global?.ExecutionTime.CurrentRawValue ?? 0;
 
         IAmbientStatistic counter = AmbientStatistics.GetOrAddStatistic(AmbientStatisticType.Raw, "counter", "counter", "counter test");
@@ -386,36 +386,36 @@ public class TestStatistics
         Assert.IsFalse(AmbientStatistics.RemoveRatioStatistic(ratioId));
     }
     [TestMethod]
-    public void TimeStatisticsUseTimeSpanTicksOnEveryPlatform()
+    public void TimeStatisticsUseMicrosecondsOnEveryPlatform()
     {
         // the unit is fixed by contract, not by the platform's Stopwatch.Frequency (10^7 on Windows, 10^9 on Linux and macOS)
         IAmbientStatistics stats = new BasicAmbientStatistics();
-        Assert.AreEqual(10_000_000.0, stats.ExecutionTime.FixedFloatingPointAdjustment);
+        Assert.AreEqual(1_000_000.0, stats.ExecutionTime.FixedFloatingPointAdjustment);
         Assert.AreEqual(IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment, stats.ExecutionTime.FixedFloatingPointAdjustment);
         Assert.AreEqual("seconds", stats.ExecutionTime.AdjustedUnits);
-        using IAmbientStatistic timeBased = stats.GetOrAddTimeBasedStatistic(AmbientStatisticType.Cumulative, nameof(TimeStatisticsUseTimeSpanTicksOnEveryPlatform), "time", "time");
-        Assert.AreEqual(10_000_000.0, timeBased.FixedFloatingPointAdjustment);
+        using IAmbientStatistic timeBased = stats.GetOrAddTimeBasedStatistic(AmbientStatisticType.Cumulative, nameof(TimeStatisticsUseMicrosecondsOnEveryPlatform), "time", "time");
+        Assert.AreEqual(1_000_000.0, timeBased.FixedFloatingPointAdjustment);
         Assert.AreEqual("seconds", timeBased.AdjustedUnits);
-        using IAmbientStatistic profiled = stats.GetOrAddTimeBasedStatistic(AmbientStatisticType.Max, nameof(TimeStatisticsUseTimeSpanTicksOnEveryPlatform) + "-Peak", "peak", "peak", AggregationProfile.Peak);
-        Assert.AreEqual(10_000_000.0, profiled.FixedFloatingPointAdjustment);
+        using IAmbientStatistic profiled = stats.GetOrAddTimeBasedStatistic(AmbientStatisticType.Max, nameof(TimeStatisticsUseMicrosecondsOnEveryPlatform) + "-Peak", "peak", "peak", AggregationProfile.Peak);
+        Assert.AreEqual(1_000_000.0, profiled.FixedFloatingPointAdjustment);
         Assert.AreEqual("seconds", profiled.AdjustedUnits);
-        timeBased.AddRaw(TimeSpan.FromMilliseconds(1500).Ticks);
+        timeBased.AddRaw(1_500_000);    // 1.5 s in microseconds
         Assert.AreEqual(1.5, timeBased.CurrentRawValue / timeBased.FixedFloatingPointAdjustment);
         timeBased.SetValue(2.25);
-        Assert.AreEqual(22_500_000, timeBased.CurrentRawValue);
+        Assert.AreEqual(2_250_000, timeBased.CurrentRawValue);
     }
     [TestMethod]
-    public void ExecutionTimeCountsTimeSpanTicks()
+    public void ExecutionTimeCountsMicroseconds()
     {
         using (AmbientClock.Pause())
         {
             ProcessExecutionTimeStatistic executionTime = new(new BasicAmbientStatistics());
             Assert.AreEqual(0, executionTime.CurrentRawValue);
             AmbientClock.SkipAhead(TimeSpan.FromSeconds(3));
-            Assert.AreEqual(30_000_000, executionTime.CurrentRawValue, "three seconds is 3 * 10^7 raw on every platform");
+            Assert.AreEqual(3_000_000, executionTime.CurrentRawValue, "three seconds is 3 * 10^6 raw on every platform");
             Assert.AreEqual(3.0, executionTime.CurrentRawValue / executionTime.FixedFloatingPointAdjustment);
             AmbientClock.SkipAhead(TimeSpan.FromMilliseconds(250));
-            Assert.AreEqual(32_500_000, executionTime.CurrentRawValue);
+            Assert.AreEqual(3_250_000, executionTime.CurrentRawValue);
         }
     }
 }

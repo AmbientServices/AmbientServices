@@ -12,13 +12,13 @@ namespace AmbientServices;
 /// </summary>
 /// <remarks>
 /// <pitch>
-/// The way code in this library and its consumers should read time: <see cref="UtcNow"/>, <see cref="Now"/>, <see cref="Ticks"/>, and <see cref="Elapsed"/> observe the ambient <see cref="IAmbientClock"/> when one is registered and fall back to the system clock (at essentially zero overhead) when none is.  Test code uses <see cref="Pause"/> and the skip/sleep/delay members to control the passage of that time deterministically.
+/// The way code in this library and its consumers should read time: <see cref="UtcNow"/>, <see cref="Now"/>, <see cref="Microseconds"/>, and <see cref="Elapsed"/> observe the ambient <see cref="IAmbientClock"/> when one is registered and fall back to the system clock (at essentially zero overhead) when none is.  Test code uses <see cref="Pause"/> and the skip/sleep/delay members to control the passage of that time deterministically.
 /// </pitch>
 /// <pledge>
 /// With no ambient clock, every member mirrors the system clock exactly.  <see cref="Pause"/> freezes time for the current call context (and contexts it subsequently spawns) until the returned scope is disposed in that same call context; pause scopes nest, an inner disposal restoring the outer paused clock.  While paused, time moves only via <see cref="SkipAhead(TimeSpan)"/>, <see cref="ThreadSleep(TimeSpan)"/>, or <see cref="TaskDelay(TimeSpan)"/>, which advance the paused clock instantly instead of waiting — and ambient timers and timed cancellations scheduled against the paused clock fire synchronously, on the advancing thread, before the call returns, each observing the time it was scheduled for rather than the time the advance ended.  The skip members are for test code only: when the clock is not paused, skips do nothing.  The sleep/delay members skip when the clock is paused and genuinely wait when the clock is not paused.
 /// </pledge>
 /// <plan>
-/// A static facade over <c>Ambient.GetService&lt;IAmbientClock&gt;()</c>: reads use the call-context-local service and fall back to the system timestamp (<see cref="Stopwatch.GetTimestamp"/>, converted exactly to <see cref="TimeSpan"/> ticks at that boundary) and <see cref="DateTime.UtcNow"/>.  <see cref="Pause"/> installs a <see cref="PausedAmbientClock"/> as the call-context override through a disposable that restores the prior override; the skip/sleep/delay members skip the clock forward when the current override is a <see cref="PausedAmbientClock"/>.  Every tick this facade and its stand-ins expose is a <see cref="TimeSpan"/> tick (100 ns) on every platform, so no conversion is needed past that boundary.
+/// A static facade over <c>Ambient.GetService&lt;IAmbientClock&gt;()</c>: reads use the call-context-local service and fall back to the system timestamp (<see cref="Stopwatch.GetTimestamp"/>, converted exactly to microseconds at that boundary) and <see cref="DateTime.UtcNow"/>.  <see cref="Pause"/> installs a <see cref="PausedAmbientClock"/> as the call-context override through a disposable that restores the prior override; the skip/sleep/delay members skip the clock forward when the current override is a <see cref="PausedAmbientClock"/>.  Every count of time this facade and its stand-ins expose is in microseconds on every platform, so no conversion is needed past that boundary.
 /// </plan>
 /// <priority>
 /// <see cref="IAmbientClock"/>
@@ -37,19 +37,19 @@ public static class AmbientClock
     /// </remarks>
     public static bool IsSystemClock => _Clock.Local == null;
     /// <summary>
-    /// Gets the number of virtual ticks elapsed.  Ticks are <see cref="TimeSpan"/> ticks (100 nanoseconds, <see cref="TimeSpan.TicksPerSecond"/> per second) on every platform.
+    /// Gets the number of virtual microseconds elapsed (1,000,000 per second) on every platform.
     /// </summary>
     /// <remarks>
     /// This property is thread-safe.
     /// </remarks>
-    public static long Ticks => _Clock.Local?.Ticks ?? TimeSpanUtilities.SystemTicks();
+    public static long Microseconds => _Clock.Local?.Microseconds ?? TimeSpanUtilities.SystemMicroseconds();
     /// <summary>
-    /// Gets a <see cref="TimeSpan"/> indicating the amount of virtual time that has elapsed.  Often more convenient than <see cref="Ticks"/>, but based entirely on its value.
+    /// Gets a <see cref="TimeSpan"/> indicating the amount of virtual time that has elapsed.  Often more convenient than <see cref="Microseconds"/>, but based entirely on its value.
     /// </summary>
     /// <remarks>
     /// This property is thread-safe.
     /// </remarks>
-    public static TimeSpan Elapsed => TimeSpan.FromTicks(_Clock.Local?.Ticks ?? TimeSpanUtilities.SystemTicks());
+    public static TimeSpan Elapsed => TimeSpanUtilities.MicrosecondsToTimeSpan(_Clock.Local?.Microseconds ?? TimeSpanUtilities.SystemMicroseconds());
     /// <summary>
     /// Gets the current virtual UTC <see cref="DateTime"/>.
     /// </summary>
@@ -103,10 +103,10 @@ public static class AmbientClock
     /// <remarks>
     /// Note that negative times are allowed, but should only be used to test weird clock issues.
     /// </remarks>
-    /// <param name="ticks">The number of <see cref="TimeSpan"/> ticks to skip ahead.</param>
-    public static void SkipAhead(long ticks)
+    /// <param name="microseconds">The number of microseconds to skip ahead.</param>
+    public static void SkipAhead(long microseconds)
     {
-        if (_Clock.Override is PausedAmbientClock controllable) controllable.SkipAhead(ticks);
+        if (_Clock.Override is PausedAmbientClock controllable) controllable.SkipAhead(microseconds);
     }
     /// <summary>
     /// Skips a paused clock ahead the specified amount of time.
@@ -120,7 +120,7 @@ public static class AmbientClock
     /// <param name="skipTime">The amount of time to skip ahead.</param>
     public static void SkipAhead(TimeSpan skipTime)
     {
-        if (_Clock.Override is PausedAmbientClock controllable) controllable.SkipAhead(skipTime.Ticks);
+        if (_Clock.Override is PausedAmbientClock controllable) controllable.SkipAhead(TimeSpanUtilities.TimeSpanToMicroseconds(skipTime));
     }
     /// <summary>
     /// The ambient clock equivalent of <see cref="Thread.Sleep(int)"/>.
@@ -136,7 +136,7 @@ public static class AmbientClock
     {
         if (_Clock.Override is PausedAmbientClock controllable)
         {
-            controllable.SkipAhead(millisecondsToSleep * TimeSpan.TicksPerMillisecond);
+            controllable.SkipAhead(millisecondsToSleep * 1000L);
         }
         else
         {
@@ -168,7 +168,7 @@ public static class AmbientClock
     {
         if (_Clock.Override is PausedAmbientClock controllable)
         {
-            controllable.SkipAhead(millisecondsToDelay * TimeSpan.TicksPerMillisecond);
+            controllable.SkipAhead(millisecondsToDelay * 1000L);
             await Task.Delay(0);
         }
         else
@@ -200,7 +200,7 @@ public static class AmbientClock
     {
         if (_Clock.Override is PausedAmbientClock controllable)
         {
-            controllable.SkipAhead(millisecondsToDelay * TimeSpan.TicksPerMillisecond);
+            controllable.SkipAhead(millisecondsToDelay * 1000L);
             await Task.Delay(0, cancel);
         }
         else
@@ -269,41 +269,41 @@ public static class AmbientClock
     /// <pitch>The controllable clock installed by <see cref="AmbientClock.Pause"/>: time stands perfectly still until the test says otherwise.</pitch>
     /// <pledge><see cref="IAmbientClock"/></pledge>
     /// <pledge>Time moves only through <see cref="SkipAhead(long)"/>, and never backwards except when explicitly asked to.  A skip does not jump straight to its destination: the clock stops at each callback scheduled along the way, in chronological order, reading that callback's due time while its sink is notified, and settles at the requested time once nothing further is due.  Callbacks therefore observe the time they were scheduled for rather than the time the skip ended, which is what lets a rescheduling callback compute its next deadline the same way it would against the system clock.  Sinks are notified synchronously on the calling thread; <see cref="SkipAhead(long)"/> must be called by only one thread at a time and never (directly or indirectly) from a <see cref="IAmbientClockTimeChangedNotificationSink.TimeChanged"/> notification.</pledge>
-    /// <plan>Captures the system timestamp (in <see cref="TimeSpan"/> ticks) once at construction as the frozen base time and adds an <see cref="Interlocked"/>-maintained elapsed-tick counter; the UTC date-time is derived from the same tick value, so the two views always agree.  Sinks are held in a <see cref="ConcurrentHashSet{T}"/>.  Skipping re-scans the sinks for the soonest <see cref="IAmbientClockScheduledCallbackSource.NextScheduledCallbackTicks"/> still ahead of the clock on every pass rather than planning the whole skip up front, which is what makes callbacks that reschedule themselves fall out correctly; the cost is a scan per delivered callback, which is deliberately traded for fidelity since this clock exists only for testing.  Sinks that schedule nothing are simply passed the whole span.</plan>
+    /// <plan>Captures the system timestamp (in microseconds) once at construction as the frozen base time and adds an <see cref="Interlocked"/>-maintained elapsed-microsecond counter; the UTC date-time is derived from the same microsecond value, so the two views always agree.  Sinks are held in a <see cref="ConcurrentHashSet{T}"/>.  Skipping re-scans the sinks for the soonest <see cref="IAmbientClockScheduledCallbackSource.NextScheduledCallbackMicroseconds"/> still ahead of the clock on every pass rather than planning the whole skip up front, which is what makes callbacks that reschedule themselves fall out correctly; the cost is a scan per delivered callback, which is deliberately traded for fidelity since this clock exists only for testing.  Sinks that schedule nothing are simply passed the whole span.</plan>
     /// </remarks>
     internal class PausedAmbientClock : IAmbientClock
     {
         private readonly ConcurrentHashSet<IAmbientClockTimeChangedNotificationSink> _notificationSinks = new();
-        private readonly long _baseTicks;
-        private long _elapsedTicks;
+        private readonly long _baseMicroseconds;
+        private long _elapsedMicroseconds;
 
         /// <summary>
         /// Constructs an ambient clock that is paused at the current date-time and only moves time forward when explicitly told to do so.
         /// </summary>
         public PausedAmbientClock()
         {
-            _baseTicks = TimeSpanUtilities.SystemTicks();
+            _baseMicroseconds = TimeSpanUtilities.SystemMicroseconds();
             // make sure that subsequent operations don't get a timestamp earlier than this
             Thread.MemoryBarrier();
         }
         /// <summary>
-        /// Gets the number of ticks elapsed, in <see cref="TimeSpan"/> ticks.
+        /// Gets the number of microseconds elapsed.
         /// </summary>
         /// <remarks>
         /// This property is thread-safe.
         /// </remarks>
-        public long Ticks => _baseTicks + _elapsedTicks;
+        public long Microseconds => _baseMicroseconds + _elapsedMicroseconds;
         /// <summary>
         /// Gets the current UTC <see cref="DateTime"/>.
         /// </summary>
         /// <remarks>
         /// This property is thread-safe.
         /// </remarks>
-        public DateTime UtcDateTime => UtcDateTimeFromTicks(_baseTicks + _elapsedTicks);
+        public DateTime UtcDateTime => UtcDateTimeFromMicroseconds(_baseMicroseconds + _elapsedMicroseconds);
 
-        private static DateTime UtcDateTimeFromTicks(long ticks)
+        private static DateTime UtcDateTimeFromMicroseconds(long microseconds)
         {
-            return new DateTime(TimeSpanUtilities.TimestampToDateTime(ticks), DateTimeKind.Utc);
+            return new DateTime(TimeSpanUtilities.TimestampToDateTime(microseconds), DateTimeKind.Utc);
         }
 
         /// <summary>
@@ -326,56 +326,56 @@ public static class AmbientClock
         }
 
         /// <summary>
-        /// Moves the clock forward by the specified number of ticks.  Ticks are <see cref="TimeSpan"/> ticks, with <see cref="TimeSpan.TicksPerSecond"/> ticks per second, on every platform.
+        /// Moves the clock forward by the specified number of microseconds.
         /// </summary>
         /// <remarks>
         /// Note that negative times are allowed, but should only be used to test weird clock issues.
         /// </remarks>
-        /// <param name="ticks">The number of ticks to move forward.</param>
+        /// <param name="microseconds">The number of microseconds to move forward.</param>
         /// <remarks>This function is not thread-safe and must only be called by one thread at a time.  It must not be called directly or indirectly from a <see cref="IAmbientClockTimeChangedNotificationSink.TimeChanged"/> implementation.</remarks>
-        public void SkipAhead(long ticks)
+        public void SkipAhead(long microseconds)
         {
-            long startTicks = _baseTicks + _elapsedTicks;
-            long targetTicks = startTicks + ticks;
-            long positionTicks = startTicks;
+            long startMicroseconds = _baseMicroseconds + _elapsedMicroseconds;
+            long targetMicroseconds = startMicroseconds + microseconds;
+            long positionMicroseconds = startMicroseconds;
             // walk forward through the scheduled callbacks in chronological order, stopping the clock at each one before notifying, so that every callback observes the time it was scheduled for
             // each pass re-asks for the soonest deadline, so callbacks that reschedule themselves are picked up at their new time, exactly as they would be by the system clock
-            for (long? nextTicks = SoonestScheduledCallback(positionTicks, targetTicks); nextTicks != null; nextTicks = SoonestScheduledCallback(positionTicks, targetTicks))
+            for (long? nextMicroseconds = SoonestScheduledCallback(positionMicroseconds, targetMicroseconds); nextMicroseconds != null; nextMicroseconds = SoonestScheduledCallback(positionMicroseconds, targetMicroseconds))
             {
-                MoveTo(nextTicks.Value);
-                NotifyTimeChanged(positionTicks, nextTicks.Value);
-                positionTicks = nextTicks.Value;
+                MoveTo(nextMicroseconds.Value);
+                NotifyTimeChanged(positionMicroseconds, nextMicroseconds.Value);
+                positionMicroseconds = nextMicroseconds.Value;
             }
             // settle at the requested time--this is the only step taken when nothing is scheduled, including when moving backwards
-            MoveTo(targetTicks);
-            NotifyTimeChanged(positionTicks, targetTicks);
+            MoveTo(targetMicroseconds);
+            NotifyTimeChanged(positionMicroseconds, targetMicroseconds);
         }
         /// <summary>
-        /// Gets the soonest time any registered sink has a callback scheduled after <paramref name="afterTicks"/> and no later than <paramref name="throughTicks"/>, or null if there is none.
+        /// Gets the soonest time any registered sink has a callback scheduled after <paramref name="afterMicroseconds"/> and no later than <paramref name="throughMicroseconds"/>, or null if there is none.
         /// </summary>
-        /// <param name="afterTicks">The time the clock currently sits at.  Callbacks due at or before this have already been delivered.</param>
-        /// <param name="throughTicks">The time the clock is moving to.  Callbacks due after this are not part of this move.</param>
-        private long? SoonestScheduledCallback(long afterTicks, long throughTicks)
+        /// <param name="afterMicroseconds">The time the clock currently sits at.  Callbacks due at or before this have already been delivered.</param>
+        /// <param name="throughMicroseconds">The time the clock is moving to.  Callbacks due after this are not part of this move.</param>
+        private long? SoonestScheduledCallback(long afterMicroseconds, long throughMicroseconds)
         {
-            long? soonestTicks = null;
+            long? soonestMicroseconds = null;
             foreach (IAmbientClockTimeChangedNotificationSink notificationSink in _notificationSinks)
             {
-                long? dueTicks = (notificationSink as IAmbientClockScheduledCallbackSource)?.NextScheduledCallbackTicks;
-                if (dueTicks == null || dueTicks.Value <= afterTicks || dueTicks.Value > throughTicks) continue;
-                if (soonestTicks == null || dueTicks.Value < soonestTicks.Value) soonestTicks = dueTicks;
+                long? dueMicroseconds = (notificationSink as IAmbientClockScheduledCallbackSource)?.NextScheduledCallbackMicroseconds;
+                if (dueMicroseconds == null || dueMicroseconds.Value <= afterMicroseconds || dueMicroseconds.Value > throughMicroseconds) continue;
+                if (soonestMicroseconds == null || dueMicroseconds.Value < soonestMicroseconds.Value) soonestMicroseconds = dueMicroseconds;
             }
-            return soonestTicks;
+            return soonestMicroseconds;
         }
-        private void MoveTo(long ticks)
+        private void MoveTo(long microseconds)
         {
-            Interlocked.Exchange(ref _elapsedTicks, ticks - _baseTicks);
+            Interlocked.Exchange(ref _elapsedMicroseconds, microseconds - _baseMicroseconds);
         }
-        private void NotifyTimeChanged(long oldTicks, long newTicks)
+        private void NotifyTimeChanged(long oldMicroseconds, long newMicroseconds)
         {
             // notify any subscribers
             foreach (IAmbientClockTimeChangedNotificationSink notificationSink in _notificationSinks)
             {
-                notificationSink.TimeChanged(this, oldTicks, newTicks, UtcDateTimeFromTicks(oldTicks), UtcDateTimeFromTicks(newTicks));
+                notificationSink.TimeChanged(this, oldMicroseconds, newMicroseconds, UtcDateTimeFromMicroseconds(oldMicroseconds), UtcDateTimeFromMicroseconds(newMicroseconds));
             }
         }
         /// <summary>
@@ -388,7 +388,7 @@ public static class AmbientClock
         /// <remarks>This function is not thread-safe and must only be called by one thread at a time.  It must not be called directly or indirectly from a <see cref="IAmbientClockTimeChangedNotificationSink.TimeChanged"/> implementation.</remarks>
         public void SkipAhead(TimeSpan time)
         {
-            SkipAhead(time.Ticks);
+            SkipAhead(TimeSpanUtilities.TimeSpanToMicroseconds(time));
         }
     }
 }
@@ -398,22 +398,22 @@ public static class AmbientClock
 /// </summary>
 /// <remarks>
 /// AmbientStopwatch measures elapsed time.  It has two states, running and paused.  It can be constructed in either state, but uses the running state by default.
-/// While running, <see cref="ElapsedTicks"/> will return successively increasing values (or equal values if it is called faster than the resolution of the underlying clock).
-/// While not running, <see cref="ElapsedTicks"/> will return the same value, indicating the number of ticks that were previously accumulated after construction or the last call to <see cref="Reset"/> and while running.
+/// While running, <see cref="ElapsedMicroseconds"/> will return successively increasing values (or equal values if it is called faster than the resolution of the underlying clock).
+/// While not running, <see cref="ElapsedMicroseconds"/> will return the same value, indicating the number of microseconds that were previously accumulated after construction or the last call to <see cref="Reset"/> and while running.
 /// AmbientStopwatch is not thread-safe, but neither is <see cref="Stopwatch"/>.
-/// Threadsafe versions would be possible to implement but are much more complicated due to the race caused by the state, the start time, and the previously-accumulated ticks being stored separately.
+/// Threadsafe versions would be possible to implement but are much more complicated due to the race caused by the state, the start time, and the previously-accumulated microseconds being stored separately.
 /// AmbientStopwatch does not support changing the clock implementation after construction.
 /// <pitch>A <see cref="Stopwatch"/> lookalike whose elapsed time follows the ambient clock, so duration-measuring code stays deterministically testable under a paused clock while behaving identically to <see cref="Stopwatch"/> when no ambient clock is registered.</pitch>
 /// <pledge>Behaves like <see cref="Stopwatch"/> under the running/paused state rules described above; the clock it observes is fixed at construction, and when that clock is virtual, elapsed time accumulates only as the virtual clock is advanced.  Like <see cref="Stopwatch"/>, instances are not thread-safe.</pledge>
-/// <plan>Stores the bound <see cref="IAmbientClock"/> (null meaning the system clock) plus two tick counters — ticks accumulated while previously running and the timestamp of the last resume; <see cref="ElapsedTicks"/> is computed from those on demand, so starting and stopping cost nothing beyond a clock read.</plan>
+/// <plan>Stores the bound <see cref="IAmbientClock"/> (null meaning the system clock) plus two microsecond counters — microseconds accumulated while previously running and the timestamp of the last resume; <see cref="ElapsedMicroseconds"/> is computed from those on demand, so starting and stopping cost nothing beyond a clock read.</plan>
 /// </remarks>
 public sealed class AmbientStopwatch
 {
     private static readonly AmbientService<IAmbientClock> _Clock = Ambient.GetService<IAmbientClock>();
 
     private readonly IAmbientClock? _clock;
-    private long _accumulatedTicks;
-    private long _resumeTicks;
+    private long _accumulatedMicroseconds;
+    private long _resumeMicroseconds;
 
     /// <summary>
     /// Returns a newly constructed <see cref="AmbientStopwatch"/> that has been started.
@@ -441,47 +441,47 @@ public sealed class AmbientStopwatch
     public AmbientStopwatch(IAmbientClock? clock, bool run = true)
     {
         _clock = clock;
-        _resumeTicks = Ticks;
+        _resumeMicroseconds = Microseconds;
         IsRunning = run;
     }
     /// <summary>
-    /// Gets a timestamp, in <see cref="TimeSpan"/> ticks on every platform, that may be used to determine how many ticks have elapsed between calls.
+    /// Gets a timestamp, in microseconds on every platform, that may be used to determine how many microseconds have elapsed between calls.
     /// The timestamp is retrieved from the default local ambient clock.
     /// </summary>
     /// <returns>A timestamp.</returns>
     public static long GetTimestamp()
     {
-        return _Clock.Local?.Ticks ?? TimeSpanUtilities.SystemTicks();
+        return _Clock.Local?.Microseconds ?? TimeSpanUtilities.SystemMicroseconds();
     }
     /// <summary>
-    /// Gets the frequency of the stopwatch: <see cref="TimeSpan.TicksPerSecond"/> (10,000,000) on every platform, because <see cref="ElapsedTicks"/> and <see cref="GetTimestamp"/> are in <see cref="TimeSpan"/> ticks.  Unlike <see cref="Stopwatch.Frequency"/>, this never varies by platform.
+    /// Gets the frequency of the stopwatch: 1,000,000 on every platform, because <see cref="ElapsedMicroseconds"/> and <see cref="GetTimestamp"/> are in microseconds.  Unlike <see cref="Stopwatch.Frequency"/>, this never varies by platform.
     /// </summary>
-    public static long Frequency => TimeSpan.TicksPerSecond;    // Stopwatch.Frequency is 1,000,000,000 on x86 linux but only 10,000,000 on windows, so the system timestamp is converted to TimeSpan ticks instead
+    public static long Frequency => TimeSpanUtilities.MicrosecondsPerSecond;    // Stopwatch.Frequency is 1,000,000,000 on x86 linux but only 10,000,000 on windows, so the system timestamp is converted to microseconds instead
     /// <summary>
     /// Gets whether or not the stopwatch supports high resolution.
     /// </summary>
     public static bool IsHighResolution => Stopwatch.IsHighResolution;
     /// <summary>
-    /// Gets the ticks as determined by the clock, or the system clock if there is no clock.
+    /// Gets the microseconds as determined by the clock, or the system clock if there is no clock.
     /// </summary>
-    private long Ticks => _clock?.Ticks ?? TimeSpanUtilities.SystemTicks();
+    private long Microseconds => _clock?.Microseconds ?? TimeSpanUtilities.SystemMicroseconds();
     /// <summary>
-    /// Gets the virtual number of <see cref="TimeSpan"/> ticks (100 ns, <see cref="Frequency"/> per second on every platform) elapsed while the stopwatch was (or is) running.
+    /// Gets the virtual number of microseconds (<see cref="Frequency"/> per second on every platform) elapsed while the stopwatch was (or is) running.
     /// </summary>
     /// <remarks>
-    /// The number of accumulated ticks can remain the same or go up on subsequent calls, but should never go down.  
+    /// The number of accumulated microseconds can remain the same or go up on subsequent calls, but should never go down.  
     /// Bugs in .NET implementations prior to 4.0 caused the system clock to sometimes go backwards.
     /// Even in .NET 4.0+, the clock can incorrectly jump forward and then freeze, but this should only happen on systems with buggy hardware, system drivers, or buggy virtualization implementations.
     /// Arithmetic wraparound is technically possible, though in practice, at least on Windows, this should not happen unless the stopwatch has run for at least 100 years (50 years before it goes negative).
     /// In most cases, time spans measured in years should use <see cref="DateTime"/> instead of stopwatches.
     /// </remarks>
-    public long ElapsedTicks => IsRunning ? (Ticks - _resumeTicks + _accumulatedTicks) : _accumulatedTicks;
+    public long ElapsedMicroseconds => IsRunning ? (Microseconds - _resumeMicroseconds + _accumulatedMicroseconds) : _accumulatedMicroseconds;
     /// <summary>
-    /// Gets a <see cref="TimeSpan"/> representing the number of ticks elapsed.  Based entirely on <see cref="ElapsedTicks"/> and the (system-constant) resolution of the clock.
+    /// Gets a <see cref="TimeSpan"/> representing the time elapsed.  Based entirely on <see cref="ElapsedMicroseconds"/> and the (system-constant) resolution of the clock.
     /// </summary>
-    public TimeSpan Elapsed => TimeSpan.FromTicks(ElapsedTicks);
+    public TimeSpan Elapsed => TimeSpanUtilities.MicrosecondsToTimeSpan(ElapsedMicroseconds);
     /// <summary>
-    /// Gets a <see cref="TimeSpan"/> representing the number of ticks elapsed.  Based entirely on <see cref="ElapsedTicks"/> and the (system-constant) resolution of the clock.
+    /// Gets a <see cref="TimeSpan"/> representing the time elapsed.  Based entirely on <see cref="ElapsedMicroseconds"/> and the (system-constant) resolution of the clock.
     /// </summary>
     public long ElapsedMilliseconds => (long)Elapsed.TotalMilliseconds;
     /// <summary>
@@ -490,40 +490,40 @@ public sealed class AmbientStopwatch
     public bool IsRunning { get; private set; }
 
     /// <summary>
-    /// Stops the stopwatch so that it temporarily stops accumulating time.  While paused, <see cref="ElapsedTicks"/> will return the same value.
+    /// Stops the stopwatch so that it temporarily stops accumulating time.  While paused, <see cref="ElapsedMicroseconds"/> will return the same value.
     /// </summary>
     public void Stop()
     {
         // pause--was it *not* paused before?
         if (IsRunning)
         {
-            long ticksAccumulated = Ticks - _resumeTicks;
+            long microsecondsAccumulated = Microseconds - _resumeMicroseconds;
             IsRunning = false;
-            _accumulatedTicks = ticksAccumulated;
+            _accumulatedMicroseconds = microsecondsAccumulated;
         }
     }
     /// <summary>
     /// Starts the stopwatch so that time begins accumulating (again).
-    /// <see cref="ElapsedTicks"/> will subsequently return increasing values (or the same value if called faster than the resolution of the underlying clock).
+    /// <see cref="ElapsedMicroseconds"/> will subsequently return increasing values (or the same value if called faster than the resolution of the underlying clock).
     /// </summary>
     public void Start()
     {
         // start--was it *not* started before?
         if (!IsRunning)
         {
-            long resumeTicks = Ticks;
+            long resumeMicroseconds = Microseconds;
             IsRunning = true;
-            _resumeTicks = resumeTicks;
+            _resumeMicroseconds = resumeMicroseconds;
         }
     }
     /// <summary>
     /// Starts the stopwatch so that time begins accumulating (again).
-    /// <see cref="ElapsedTicks"/> will subsequently return increasing values (or the same value if called faster than the resolution of the underlying clock).
+    /// <see cref="ElapsedMicroseconds"/> will subsequently return increasing values (or the same value if called faster than the resolution of the underlying clock).
     /// </summary>
     public void Restart()
     {
-        _accumulatedTicks = 0;
-        _resumeTicks = Ticks;
+        _accumulatedMicroseconds = 0;
+        _resumeMicroseconds = Microseconds;
         IsRunning = true;
     }
     /// <summary>
@@ -532,7 +532,7 @@ public sealed class AmbientStopwatch
     public void Reset()
     {
         Stop();
-        _accumulatedTicks = 0;
+        _accumulatedMicroseconds = 0;
     }
 }
 /// <summary>
@@ -545,7 +545,7 @@ public sealed class AmbientStopwatch
 /// <pitch>A drop-in <see cref="System.Timers.Timer"/> whose <see cref="Elapsed"/> event rides the ambient clock when one is registered at construction, so periodic logic can be driven deterministically from tests by skipping virtual time — and behaves identically to the system timer otherwise.</pitch>
 /// <pledge><see cref="IAmbientClockTimeChangedNotificationSink"/></pledge>
 /// <pledge>Which clock the timer observes is fixed at construction (a call-context clock such as one installed by <see cref="AmbientClock.Pause"/> is included).  Behavior is that of <see cref="System.Timers.Timer"/> with virtual time substituted for system time — including which intervals are rejected and with which exception, since the interval reaches the base class before anything else looks at it.  That is deliberately stated by reference rather than restated here, so that this timer tracks any future change to the framework's behavior instead of contradicting it.  What differs, because it cannot be inferred from the framework type: under an ambient clock <see cref="Elapsed"/> is raised synchronously on the thread advancing the clock rather than on a thread-pool thread, nothing is ever raised while virtual time stands still, and any <see cref="ArgumentException.ParamName"/> names this type's own parameter rather than the framework's.</pledge>
-/// <plan>When bound to an ambient clock, the base <see cref="System.Timers.Timer"/> stays permanently disabled and the instance instead registers itself as a time-changed sink, tracking its period and next-raise deadline in <see cref="TimeSpan"/> ticks with <see cref="Interlocked"/> operations, and reporting that deadline through <see cref="IAmbientClockScheduledCallbackSource"/> so a virtual clock can stop there before notifying.  Each notification re-reads the scheduling state on every pass rather than caching it, so a handler that reschedules or disables the timer is honored immediately; the schedule is advanced with a compare-exchange that stands down when the handler already moved it.  Event arguments are manufactured through the framework's non-public <see cref="System.Timers.ElapsedEventArgs"/> constructor via reflection, and subscribers are kept in a private event holder rather than the base event.  Disposal deregisters the sink.  With no ambient clock, every member falls straight through to the base class.</plan>
+/// <plan>When bound to an ambient clock, the base <see cref="System.Timers.Timer"/> stays permanently disabled and the instance instead registers itself as a time-changed sink, tracking its period and next-raise deadline in microseconds with <see cref="Interlocked"/> operations, and reporting that deadline through <see cref="IAmbientClockScheduledCallbackSource"/> so a virtual clock can stop there before notifying.  Each notification re-reads the scheduling state on every pass rather than caching it, so a handler that reschedules or disables the timer is honored immediately; the schedule is advanced with a compare-exchange that stands down when the handler already moved it.  Event arguments are manufactured through the framework's non-public <see cref="System.Timers.ElapsedEventArgs"/> constructor via reflection, and subscribers are kept in a private event holder rather than the base event.  Disposal deregisters the sink.  With no ambient clock, every member falls straight through to the base class.</plan>
 /// </remarks>
 public class AmbientEventTimer : System.Timers.Timer, IAmbientClockTimeChangedNotificationSink, IAmbientClockScheduledCallbackSource
 {
@@ -564,8 +564,8 @@ public class AmbientEventTimer : System.Timers.Timer, IAmbientClockTimeChangedNo
     private static IAmbientClock? SchedulingClock => _Clock.Override ?? _Clock.Local;
 
     private readonly IAmbientClock? _clock;           // if this is null, everything falls through to the base class (ie. the system implementation)
-    private long _periodTicks;
-    private long _nextRaiseTicks;
+    private long _periodMicroseconds;
+    private long _nextRaiseMicroseconds;
     private int _autoReset;
     private int _enabled;
 #pragma warning disable CS0649 // is never assigned a value
@@ -662,33 +662,33 @@ public class AmbientEventTimer : System.Timers.Timer, IAmbientClockTimeChangedNo
         // disable the system timer (it should be disabled anyway, but just in case)
         base.Enabled = false;
 
-        long nowTicks = _clock.Ticks;
-        _periodTicks = PeriodTicks(base.Interval);
-        _nextRaiseTicks = nowTicks + _periodTicks;
+        long nowMicroseconds = _clock.Microseconds;
+        _periodMicroseconds = PeriodMicroseconds(base.Interval);
+        _nextRaiseMicroseconds = nowMicroseconds + _periodMicroseconds;
         _enabled = 0;
         _clock.RegisterTimeChangedNotificationSink(this);
     }
     /// <summary>
-    /// Converts an interval in milliseconds that <see cref="System.Timers.Timer"/> has already accepted into <see cref="TimeSpan"/> ticks.
+    /// Converts an interval in milliseconds that <see cref="System.Timers.Timer"/> has already accepted into microseconds.
     /// </summary>
     /// <remarks>
     /// <see cref="System.Timers.Timer"/> accepts some intervals that <see cref="TimeSpan"/> cannot represent (NaN, most notably), so those become a period of zero, which never elapses.  Rejecting them here instead would throw where the system timer does not.
     /// </remarks>
     /// <param name="milliseconds">The interval in milliseconds, as validated and stored by the base class.</param>
-    private static long PeriodTicks(double milliseconds)
+    private static long PeriodMicroseconds(double milliseconds)
     {
         if (double.IsNaN(milliseconds) || milliseconds <= 0.0 || milliseconds > TimeSpan.MaxValue.TotalMilliseconds) return 0;
-        return TimeSpan.FromMilliseconds(milliseconds).Ticks;
+        return TimeSpanUtilities.TimeSpanToMicroseconds(TimeSpan.FromMilliseconds(milliseconds));
     }
     /// <summary>
     /// Receives notification that the ambient clock time was changed.
     /// </summary>
     /// <param name="clock">The <see cref="IAmbientClock"/> whose time was changed.</param>
-    /// <param name="oldTicks">The old number of elapsed ticks.</param>
-    /// <param name="newTicks">The new number of elapsed ticks.</param>
+    /// <param name="oldMicroseconds">The old number of elapsed microseconds.</param>
+    /// <param name="newMicroseconds">The new number of elapsed microseconds.</param>
     /// <param name="oldUtcDateTime">The old UTC <see cref="DateTime"/>.</param>
     /// <param name="newUtcDateTime">The new UTC <see cref="DateTime"/>.</param>
-    public void TimeChanged(IAmbientClock clock, long oldTicks, long newTicks, DateTime oldUtcDateTime, DateTime newUtcDateTime)
+    public void TimeChanged(IAmbientClock clock, long oldMicroseconds, long newMicroseconds, DateTime oldUtcDateTime, DateTime newUtcDateTime)
     {
         // there should be a clock if we get here
         Debug.Assert(_clock != null && !((System.Timers.Timer)this).Enabled);
@@ -697,22 +697,22 @@ public class AmbientEventTimer : System.Timers.Timer, IAmbientClockTimeChangedNo
         while (_enabled != 0)
         {
             // was it not time to raise before, but it is now?
-            long raiseTicks = _nextRaiseTicks;
-            if (raiseTicks <= oldTicks || raiseTicks > newTicks) break;
-            long periodTicks = _periodTicks;
+            long raiseMicroseconds = _nextRaiseMicroseconds;
+            if (raiseMicroseconds <= oldMicroseconds || raiseMicroseconds > newMicroseconds) break;
+            long periodMicroseconds = _periodMicroseconds;
             bool autoReset = (_autoReset != 0);
             _eventHolder.RaiseElapsed(this);
             // should we reset for another period?
-            if (!autoReset || periodTicks == 0) break;
+            if (!autoReset || periodMicroseconds == 0) break;
             // move to the next period, but stand down if the handler already rescheduled us, because that reschedule wins
-            Interlocked.CompareExchange(ref _nextRaiseTicks, raiseTicks + periodTicks, raiseTicks);
+            Interlocked.CompareExchange(ref _nextRaiseMicroseconds, raiseMicroseconds + periodMicroseconds, raiseMicroseconds);
             // loop around again to check to see if we need to be raised again
         }
     }
     /// <summary>
     /// Gets the time the <see cref="Elapsed"/> event is next due to be raised, or null if the timer is not enabled.
     /// </summary>
-    long? IAmbientClockScheduledCallbackSource.NextScheduledCallbackTicks => (_enabled != 0) ? _nextRaiseTicks : null;
+    long? IAmbientClockScheduledCallbackSource.NextScheduledCallbackMicroseconds => (_enabled != 0) ? _nextRaiseMicroseconds : null;
     /// <summary>
     /// Gets or sets whether or not the event resets and fires again after being raised.
     /// </summary>
@@ -766,7 +766,7 @@ public class AmbientEventTimer : System.Timers.Timer, IAmbientClockTimeChangedNo
             base.Interval = value;
             if (_clock != null)
             {
-                Interlocked.Exchange(ref _periodTicks, PeriodTicks(value));
+                Interlocked.Exchange(ref _periodMicroseconds, PeriodMicroseconds(value));
                 // are we enabled?
                 if (_enabled != 0) SetupNextRaise();
             }
@@ -775,8 +775,8 @@ public class AmbientEventTimer : System.Timers.Timer, IAmbientClockTimeChangedNo
     private void SetupNextRaise()
     {
         Debug.Assert(_clock != null);
-        long now = _clock!.Ticks;   // this function is only called where _clock is not null
-        Interlocked.Exchange(ref _nextRaiseTicks, now + _periodTicks);
+        long now = _clock!.Microseconds;   // this function is only called where _clock is not null
+        Interlocked.Exchange(ref _nextRaiseMicroseconds, now + _periodMicroseconds);
     }
 
     /// <summary>
@@ -861,7 +861,7 @@ public class AmbientEventTimer : System.Timers.Timer, IAmbientClockTimeChangedNo
 /// <pitch>A drop-in <see cref="System.Threading.Timer"/> whose callbacks ride the ambient clock when one is registered at construction, making callback-based scheduling deterministically testable through virtual time skips; identical to the system timer otherwise.</pitch>
 /// <pledge><see cref="IAmbientClockTimeChangedNotificationSink"/></pledge>
 /// <pledge>Which clock is observed is fixed at construction.  Behavior is that of <see cref="System.Threading.Timer"/> with virtual time substituted for system time, including which due times and periods are rejected and with which exception — deliberately stated by reference rather than restated here, so that this timer tracks any future change to the framework's behavior instead of contradicting it.  What differs, because it cannot be inferred from the framework type: under an ambient clock the callback is invoked synchronously on the thread advancing the clock rather than on a thread-pool thread, <see cref="Dispose(WaitHandle)"/> signals the handle immediately since synchronous callbacks mean there is never an in-flight one to wait for, and any <see cref="ArgumentException.ParamName"/> names this type's own parameter rather than the framework's.</pledge>
-/// <plan>Holds exactly one of an <see cref="IAmbientClock"/> or a real <see cref="System.Threading.Timer"/>: the ambient path registers as a time-changed sink and tracks due time, period, and next-raise deadline in <see cref="TimeSpan"/> ticks, settling enable/disable races with <see cref="Interlocked"/> exchanges and reporting the deadline through <see cref="IAmbientClockScheduledCallbackSource"/> so a virtual clock can stop there before notifying, while the system path forwards every member to the wrapped timer.  Each notification re-reads the scheduling state on every pass rather than caching it, which is what lets a callback that re-arms the timer be honored immediately instead of the loop running on against a stale deadline.  A static count of live ambient-clock timers backs <c>ActiveCount</c> alongside the framework's own count.  Disposal routes through <see cref="Change(TimeSpan, TimeSpan)"/> to deregister the sink.</plan>
+/// <plan>Holds exactly one of an <see cref="IAmbientClock"/> or a real <see cref="System.Threading.Timer"/>: the ambient path registers as a time-changed sink and tracks due time, period, and next-raise deadline in microseconds, settling enable/disable races with <see cref="Interlocked"/> exchanges and reporting the deadline through <see cref="IAmbientClockScheduledCallbackSource"/> so a virtual clock can stop there before notifying, while the system path forwards every member to the wrapped timer.  Each notification re-reads the scheduling state on every pass rather than caching it, which is what lets a callback that re-arms the timer be honored immediately instead of the loop running on against a stale deadline.  A static count of live ambient-clock timers backs <c>ActiveCount</c> alongside the framework's own count.  Disposal routes through <see cref="Change(TimeSpan, TimeSpan)"/> to deregister the sink.</plan>
 /// </remarks>
 public sealed class AmbientCallbackTimer : MarshalByRefObject, IAmbientClockTimeChangedNotificationSink, IAmbientClockScheduledCallbackSource,
 #if NETCOREAPP3_1 || NET5_0_OR_GREATER
@@ -888,8 +888,8 @@ public sealed class AmbientCallbackTimer : MarshalByRefObject, IAmbientClockTime
     private readonly IAmbientClock? _clock;           // exactly one of _clock and _timer should be null
     private readonly System.Threading.Timer? _timer;
 
-    private long _periodTicks;
-    private long _nextRaiseTicks;
+    private long _periodMicroseconds;
+    private long _nextRaiseMicroseconds;
     private int _autoReset;
     private int _enabled;
     private bool _disposed; // To detect redundant calls
@@ -984,11 +984,11 @@ public sealed class AmbientCallbackTimer : MarshalByRefObject, IAmbientClockTime
     /// Receives notification that the ambient clock time was changed.
     /// </summary>
     /// <param name="clock">The <see cref="IAmbientClock"/> whose time was changed.</param>
-    /// <param name="oldTicks">The old number of elapsed ticks.</param>
-    /// <param name="newTicks">The new number of elapsed ticks.</param>
+    /// <param name="oldMicroseconds">The old number of elapsed microseconds.</param>
+    /// <param name="newMicroseconds">The new number of elapsed microseconds.</param>
     /// <param name="oldUtcDateTime">The old UTC <see cref="DateTime"/>.</param>
     /// <param name="newUtcDateTime">The new UTC <see cref="DateTime"/>.</param>
-    void IAmbientClockTimeChangedNotificationSink.TimeChanged(IAmbientClock clock, long oldTicks, long newTicks, DateTime oldUtcDateTime, DateTime newUtcDateTime)
+    void IAmbientClockTimeChangedNotificationSink.TimeChanged(IAmbientClock clock, long oldMicroseconds, long newMicroseconds, DateTime oldUtcDateTime, DateTime newUtcDateTime)
     {
         if (_clock == null) throw new InvalidOperationException("TimeChanged may only be used with non-system ambient clocks!");
         // the callback may reschedule or disable the timer, so the scheduling state is re-read on every pass rather than cached across the loop
@@ -996,14 +996,14 @@ public sealed class AmbientCallbackTimer : MarshalByRefObject, IAmbientClockTime
         while (_callback != null && _enabled != 0)
         {
             // was it not time to raise before, but it is now?
-            long raiseTicks = _nextRaiseTicks;
-            if (raiseTicks <= oldTicks || raiseTicks > newTicks) break;
-            long periodTicks = _periodTicks;
+            long raiseMicroseconds = _nextRaiseMicroseconds;
+            if (raiseMicroseconds <= oldMicroseconds || raiseMicroseconds > newMicroseconds) break;
+            long periodMicroseconds = _periodMicroseconds;
             bool autoReset = (_autoReset != 0);
             // should we reset for another period?
-            if (autoReset && periodTicks != Timeout.Infinite)
+            if (autoReset && periodMicroseconds != Timeout.Infinite)
             {
-                Interlocked.Add(ref _nextRaiseTicks, periodTicks);
+                Interlocked.Add(ref _nextRaiseMicroseconds, periodMicroseconds);
                 // we might loop around again and invoke the callback again depending on how much the time changed
             }
             else // we're no longer active, as the period indicates that we shouldn't invoke the callback again
@@ -1017,7 +1017,7 @@ public sealed class AmbientCallbackTimer : MarshalByRefObject, IAmbientClockTime
     /// <summary>
     /// Gets the time the callback is next due to be invoked, or null if the timer is not enabled.
     /// </summary>
-    long? IAmbientClockScheduledCallbackSource.NextScheduledCallbackTicks => (_enabled != 0) ? _nextRaiseTicks : null;
+    long? IAmbientClockScheduledCallbackSource.NextScheduledCallbackMicroseconds => (_enabled != 0) ? _nextRaiseMicroseconds : null;
 
     /// <summary>
     /// Validates a due time or period against the same limits <see cref="System.Threading.Timer"/> applies.
@@ -1046,14 +1046,14 @@ public sealed class AmbientCallbackTimer : MarshalByRefObject, IAmbientClockTime
     private void Enable(TimeSpan dueTime, TimeSpan period)
     {
         Interlocked.Increment(ref _TimerCount);
-        long nowTicks = _clock!.Ticks; // this is only called where _clock is not null
+        long nowMicroseconds = _clock!.Microseconds; // this is only called where _clock is not null
 #if DEBUG
         IAmbientClock tempClock = _clock;
 #endif
         _clock.RegisterTimeChangedNotificationSink(this);
-        _periodTicks = period.Ticks;
-        long ticksToNextInvocation = dueTime.Ticks;
-        _nextRaiseTicks = nowTicks + ticksToNextInvocation;
+        _periodMicroseconds = TimeSpanUtilities.TimeSpanToMicroseconds(period);
+        long microsecondsToNextInvocation = TimeSpanUtilities.TimeSpanToMicroseconds(dueTime);
+        _nextRaiseMicroseconds = nowMicroseconds + microsecondsToNextInvocation;
     }
 
     /// <summary>
@@ -1207,7 +1207,7 @@ public sealed class AmbientCallbackTimer : MarshalByRefObject, IAmbientClockTime
 /// <pitch>The ambient-clock counterpart of <see cref="RegisteredWaitHandle"/>, created through <see cref="AmbientThreadPool"/>: wait-handle callbacks whose timeout leg follows virtual time, so timeout paths can be exercised deterministically in tests.</pitch>
 /// <pledge><see cref="IAmbientClockTimeChangedNotificationSink"/></pledge>
 /// <pledge>Behavior is that of the corresponding <see cref="ThreadPool"/> registration with virtual time substituted for system time on the timeout leg, including which arguments are rejected and with which exception — deliberately stated by reference rather than restated here, so that this type tracks any future change to the framework's behavior instead of contradicting it.  What differs, because it cannot be inferred from the framework: signal-triggered callbacks always come from a real thread-pool wait regardless of clock, while under an ambient clock timeout-triggered callbacks are invoked synchronously on the thread advancing the clock, "safe" registrations run those timeout callbacks in the <see cref="ExecutionContext"/> captured at registration, and any <see cref="ArgumentException.ParamName"/> names this type's own parameter rather than the framework's.  <see cref="Unregister"/> stops both legs.</pledge>
-/// <plan>Always registers with the real <see cref="ThreadPool"/> for the signal leg — with an infinite timeout when an ambient clock will handle the timing — and registers as a time-changed sink for the timeout leg, tracking the next callback deadline in <see cref="TimeSpan"/> ticks and reporting it through <see cref="IAmbientClockScheduledCallbackSource"/> so a virtual clock can stop there before notifying; the two legs coordinate through an <see cref="Interlocked"/>-updated deadline.  With no ambient clock, the whole object is a thin wrapper over the corresponding <see cref="ThreadPool"/> registration.</plan>
+/// <plan>Always registers with the real <see cref="ThreadPool"/> for the signal leg — with an infinite timeout when an ambient clock will handle the timing — and registers as a time-changed sink for the timeout leg, tracking the next callback deadline in microseconds and reporting it through <see cref="IAmbientClockScheduledCallbackSource"/> so a virtual clock can stop there before notifying; the two legs coordinate through an <see cref="Interlocked"/>-updated deadline.  With no ambient clock, the whole object is a thin wrapper over the corresponding <see cref="ThreadPool"/> registration.</plan>
 /// </remarks>
 #if NET5_0_OR_GREATER
 [UnsupportedOSPlatform("browser")]
@@ -1223,9 +1223,9 @@ public sealed class AmbientRegisteredWaitHandle : IAmbientClockTimeChangedNotifi
     private readonly WaitOrTimerCallback _callback;
     private readonly bool _executeOnlyOnce;
     private readonly object? _state;
-    private readonly long _periodTicks;
+    private readonly long _periodMicroseconds;
     private readonly ExecutionContext? _executionContext;
-    private long _nextCallbackTimeTicks;
+    private long _nextCallbackTimeMicroseconds;
 
     internal AmbientRegisteredWaitHandle(bool safe, WaitHandle waitHandle, WaitOrTimerCallback callback, object? state, int millisecondTimeoutInterval, bool executeOnlyOnce)
         : this(waitHandle, callback, state, millisecondTimeoutInterval, executeOnlyOnce, safe)
@@ -1269,9 +1269,9 @@ public sealed class AmbientRegisteredWaitHandle : IAmbientClockTimeChangedNotifi
             {
                 _executionContext = ExecutionContext.Capture();
             }
-            long timeoutIntervalTicks = millisecondTimeoutInterval * TimeSpan.TicksPerMillisecond;
-            _nextCallbackTimeTicks = (millisecondTimeoutInterval == Timeout.Infinite) ? Timeout.Infinite : (_clock.Ticks + timeoutIntervalTicks);
-            _periodTicks = executeOnlyOnce ? Timeout.Infinite : timeoutIntervalTicks;
+            long timeoutIntervalMicroseconds = millisecondTimeoutInterval * 1000L;
+            _nextCallbackTimeMicroseconds = (millisecondTimeoutInterval == Timeout.Infinite) ? Timeout.Infinite : (_clock.Microseconds + timeoutIntervalMicroseconds);
+            _periodMicroseconds = executeOnlyOnce ? Timeout.Infinite : timeoutIntervalMicroseconds;
             _executeOnlyOnce = executeOnlyOnce;
             _clock.RegisterTimeChangedNotificationSink(this);
         }
@@ -1290,13 +1290,13 @@ public sealed class AmbientRegisteredWaitHandle : IAmbientClockTimeChangedNotifi
             _registeredWaitHandle.Unregister(_ManualResetEvent);
         }
         // no period (ie. this is the only callback)?
-        if (_periodTicks == Timeout.Infinite)
+        if (_periodMicroseconds == Timeout.Infinite)
         {   // cancel all further timed callbacks
-            Interlocked.Exchange(ref _nextCallbackTimeTicks, Timeout.Infinite);
+            Interlocked.Exchange(ref _nextCallbackTimeMicroseconds, Timeout.Infinite);
         }
         else
         {   // schedule the next callback
-            Interlocked.Exchange(ref _nextCallbackTimeTicks, _clock!.Ticks + _periodTicks);  // this function should only be called when _clock is not null
+            Interlocked.Exchange(ref _nextCallbackTimeMicroseconds, _clock!.Microseconds + _periodMicroseconds);  // this function should only be called when _clock is not null
         }
         // the wait handle was signaled--we should always call the callback in this case
         _callback(_state, false);
@@ -1306,27 +1306,27 @@ public sealed class AmbientRegisteredWaitHandle : IAmbientClockTimeChangedNotifi
     /// Receives notification that the ambient clock time was changed.
     /// </summary>
     /// <param name="clock">The <see cref="IAmbientClock"/> whose time was changed.</param>
-    /// <param name="oldTicks">The old number of elapsed ticks.</param>
-    /// <param name="newTicks">The new number of elapsed ticks.</param>
+    /// <param name="oldMicroseconds">The old number of elapsed microseconds.</param>
+    /// <param name="newMicroseconds">The new number of elapsed microseconds.</param>
     /// <param name="oldUtcDateTime">The old UTC <see cref="DateTime"/>.</param>
     /// <param name="newUtcDateTime">The new UTC <see cref="DateTime"/>.</param>
-    public void TimeChanged(IAmbientClock clock, long oldTicks, long newTicks, DateTime oldUtcDateTime, DateTime newUtcDateTime)
+    public void TimeChanged(IAmbientClock clock, long oldMicroseconds, long newMicroseconds, DateTime oldUtcDateTime, DateTime newUtcDateTime)
     {// when there is an ambient clock, events are raised ONLY when the clock changes, and we get notified here every time that happens
         // there should be a clock if we get here
         Debug.Assert(_clock != null);
         // loop until we process all the scheduled callbacks
-        while (_nextCallbackTimeTicks != Timeout.Infinite && _nextCallbackTimeTicks > oldTicks && _nextCallbackTimeTicks <= newTicks)
+        while (_nextCallbackTimeMicroseconds != Timeout.Infinite && _nextCallbackTimeMicroseconds > oldMicroseconds && _nextCallbackTimeMicroseconds <= newMicroseconds)
         {
             // should we reset for another period?
-            if (_periodTicks != Timeout.Infinite)
+            if (_periodMicroseconds != Timeout.Infinite)
             {
-                Interlocked.Add(ref _nextCallbackTimeTicks, _periodTicks);
+                Interlocked.Add(ref _nextCallbackTimeMicroseconds, _periodMicroseconds);
                 // we may loop around again in case the event should have been raised more than once
             }
             else
             {
                 // this should cause the loop to stop, but only AFTER we invoke the callback
-                _nextCallbackTimeTicks = Timeout.Infinite;
+                _nextCallbackTimeMicroseconds = Timeout.Infinite;
             }
             // only execute once?
             if (_executeOnlyOnce)
@@ -1348,12 +1348,12 @@ public sealed class AmbientRegisteredWaitHandle : IAmbientClockTimeChangedNotifi
     /// <summary>
     /// Gets the time the timeout callback is next due to be invoked, or null if no timed callback is scheduled.
     /// </summary>
-    long? IAmbientClockScheduledCallbackSource.NextScheduledCallbackTicks
+    long? IAmbientClockScheduledCallbackSource.NextScheduledCallbackMicroseconds
     {
         get
         {
-            long nextCallbackTimeTicks = _nextCallbackTimeTicks;
-            return (nextCallbackTimeTicks == Timeout.Infinite) ? null : nextCallbackTimeTicks;
+            long nextCallbackTimeMicroseconds = _nextCallbackTimeMicroseconds;
+            return (nextCallbackTimeMicroseconds == Timeout.Infinite) ? null : nextCallbackTimeMicroseconds;
         }
     }
     /// <summary>

@@ -772,7 +772,7 @@ public class RequestTracker : IDisposable
             {
                 _requestType.PendingRequests?.AddRaw(-1);
                 _requestType.TotalRequests?.IncrementRaw();
-                _requestType.TotalProcessingTime?.AddRaw(_stopwatch.Elapsed.Ticks);   // time statistics are in TimeSpan ticks on every platform
+                _requestType.TotalProcessingTime?.AddRaw(_stopwatch.ElapsedMicroseconds);   // time statistics are in microseconds on every platform
             }
 
             // TODO: free unmanaged resources (unmanaged objects) and override finalizer
@@ -1054,7 +1054,7 @@ class ProfileReporter
         Dictionary<string, long> serviceProfile = new();
         foreach (AmbientServiceProfilerAccumulator record in profile.ProfilerStatistics)
         {
-            serviceProfile.Add(record.Group, record.TotalTicksUsed);
+            serviceProfile.Add(record.Group, record.TotalMicrosecondsUsed);
         }
         Interlocked.Exchange(ref _mostRecentWindowServiceProfile, serviceProfile);
         return Task.CompletedTask;

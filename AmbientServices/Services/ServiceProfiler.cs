@@ -23,9 +23,9 @@ public interface IAmbientServiceProfilerNotificationSink
     /// Note that the previously-executing system may or may not be revised at this time.  
     /// Such revisions can be used to distinguish between processing that resulted in success or failure, or other similar outcomes that the notifier wishes to distinguish.
     /// </remarks>
-    /// <param name="newSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the new system started.</param>
+    /// <param name="newSystemStartTimestamp">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the new system started.</param>
     /// <param name="newSystem">The identifier for the system that is starting to run.</param>
-    /// <param name="oldSystemStartTimestamp">The timestamp (in <see cref="TimeSpan"/> ticks, as <see cref="AmbientClock.Ticks"/>) when the old system started running.</param>
+    /// <param name="oldSystemStartTimestamp">The timestamp (in microseconds, as <see cref="AmbientClock.Microseconds"/>) when the old system started running.</param>
     /// <param name="oldSystem">The identifier for the system that has just finished running, as known to the call context that ran it (forked contexts carry their own correct value rather than a shared one); used to attribute the completed interval.</param>
     /// <param name="revisedOldSystem">An optional revised name for the system that has just finished running that overrides <paramref name="oldSystem"/>, or null if the identifier for the old system does not need revising.</param>
     void OnSystemSwitched(long newSystemStartTimestamp, string newSystem, long oldSystemStartTimestamp, string oldSystem, string? revisedOldSystem = null);

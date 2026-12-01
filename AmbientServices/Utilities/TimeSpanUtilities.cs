@@ -8,9 +8,9 @@ namespace AmbientServices.Utilities;
 /// A static class that contains utility functions for <see cref="System.TimeSpan"/>.
 /// </summary>
 /// <remarks>
-/// <pitch>The one place the platform's <see cref="Stopwatch"/> tick rate is seen: the system high-resolution timestamp is converted here, at the boundary, into <see cref="TimeSpan"/> ticks (100 ns), the unit every ambient clock, stopwatch, profiler and bottleneck API exposes on every platform, and timestamps in that unit are related to UTC <see cref="DateTime"/> ticks.</pitch>
-/// <pledge><see cref="SystemTicks"/> is <see cref="Stopwatch.GetTimestamp"/> converted to <see cref="TimeSpan"/> ticks exactly (rounded toward negative infinity), with no overflow for any timestamp whose converted value fits in a <see cref="long"/>, and no drift: it is a pure function of the raw timestamp, never an accumulation, so it is monotonic whenever the raw timestamp is.  Timestamp-to-DateTime conversions are anchored to a baseline pair captured once at type initialization, so they are internally consistent and immune to later wall-clock adjustments, but they extrapolate from that baseline rather than re-reading the system clock; both sides are in <see cref="TimeSpan"/> ticks, so they are exact offsets.  The stopwatch-tick duration conversions are exact whenever the integer math fits in a <see cref="long"/> and lose at most double-precision rounding otherwise.</pledge>
-/// <plan>The static initializer reduces the <see cref="TimeSpan"/> and <see cref="Stopwatch.Frequency"/> tick rates by their GCD to get the smallest multiplier/divisor pair, precomputes double ratios as the fallback for the duration conversions, and captures a (timestamp, <see cref="DateTime.UtcNow"/>) baseline behind a memory barrier.  <see cref="FlooredScale"/> splits a value into whole divisors and a remainder before multiplying, so only the remainder (less than the divisor) is ever multiplied, which is what keeps it exact without <c>Int128</c> (unavailable on .NET Standard 2.0).</plan>
+/// <pitch>The one place the platform's <see cref="Stopwatch"/> tick rate is seen: the system high-resolution timestamp is converted here, at the boundary, into microseconds, the unit every ambient clock, stopwatch, profiler, bottleneck and time-valued statistic API exposes on every platform, and timestamps in that unit are related to UTC <see cref="DateTime"/> ticks.</pitch>
+/// <pledge><see cref="SystemMicroseconds"/> is <see cref="Stopwatch.GetTimestamp"/> converted to microseconds exactly (rounded toward negative infinity), with no overflow for any timestamp whose converted value fits in a <see cref="long"/>, and no drift: it is a pure function of the raw timestamp, never an accumulation, so it is monotonic whenever the raw timestamp is.  Timestamp-to-DateTime conversions are anchored to a baseline pair captured once at type initialization, so they are internally consistent and immune to later wall-clock adjustments, but they extrapolate from that baseline rather than re-reading the system clock; a microsecond timestamp converts to <see cref="DateTime"/> ticks exactly (ten per microsecond), and <see cref="DateTime"/> ticks convert back floored to the microsecond.  <see cref="MicrosecondsToTimeSpan"/> is exact; <see cref="TimeSpanToMicroseconds"/> floors to the microsecond.  The stopwatch-tick duration conversions are exact whenever the integer math fits in a <see cref="long"/> and lose at most double-precision rounding otherwise.</pledge>
+/// <plan>The static initializer reduces the microsecond, <see cref="TimeSpan"/> and <see cref="Stopwatch.Frequency"/> rates by their GCDs to get the smallest multiplier/divisor pairs, precomputes double ratios as the fallback for the duration conversions, and captures a (timestamp, <see cref="DateTime.UtcNow"/>) baseline behind a memory barrier.  <see cref="FlooredScale"/> splits a value into whole divisors and a remainder before multiplying, so only the remainder (less than the divisor) is ever multiplied, which is what keeps it exact without <c>Int128</c> (unavailable on .NET Standard 2.0).</plan>
 /// </remarks>
 internal static class TimeSpanUtilities
 {
@@ -20,7 +20,9 @@ internal static class TimeSpanUtilities
     internal static readonly long StopwatchToTimeSpanMultiplier;
     internal static readonly long StopwatchToTimeSpanDivisor;
     private static readonly double StopwatchToTimeSpanRatio;
-    private static readonly long BaselineTicks;
+    internal static readonly long StopwatchToMicrosecondsMultiplier;
+    internal static readonly long StopwatchToMicrosecondsDivisor;
+    private static readonly long BaselineMicroseconds;
     private static readonly long BaselineDateTimeTicks;
 #pragma warning disable CA1810  // it should be faster in this case to do it this way because the values depend on each other
     static TimeSpanUtilities()
@@ -36,7 +38,10 @@ internal static class TimeSpanUtilities
         StopwatchToTimeSpanMultiplier = (long)(timeSpanTicksPerSecond / gcd);
         StopwatchToTimeSpanDivisor = (long)(stopwatchTicksPerSecond / gcd);
         StopwatchToTimeSpanRatio = StopwatchToTimeSpanMultiplier / (double)StopwatchToTimeSpanDivisor;
-        BaselineTicks = SystemTicks();     // note that it doesn't matter if AmbientClock is in use--these are *relative* numbers, so the conversion should work either way
+        ulong microsecondGcd = GCD(MicrosecondsPerSecond, stopwatchTicksPerSecond);
+        StopwatchToMicrosecondsMultiplier = (long)(MicrosecondsPerSecond / microsecondGcd);
+        StopwatchToMicrosecondsDivisor = (long)(stopwatchTicksPerSecond / microsecondGcd);
+        BaselineMicroseconds = SystemMicroseconds();     // note that it doesn't matter if AmbientClock is in use--these are *relative* numbers, so the conversion should work either way
 #if DEBUG   // delay this a little bit just in case it makes a difference
         System.Threading.Thread.Sleep(73);
 #endif
@@ -99,32 +104,56 @@ internal static class TimeSpanUtilities
         }
     }
     /// <summary>
-    /// Gets the system high-resolution timestamp (<see cref="Stopwatch.GetTimestamp"/>) in <see cref="TimeSpan"/> ticks, the unit of <see cref="AmbientClock.Ticks"/> on every platform.
+    /// The number of microseconds in a second: the <see cref="AmbientStopwatch.Frequency"/> of every ambient clock, stopwatch and time-valued statistic on every platform.
     /// </summary>
-    /// <returns>The current system timestamp, in <see cref="TimeSpan"/> ticks.</returns>
-    public static long SystemTicks()
+    internal const long MicrosecondsPerSecond = 1_000_000;
+    /// <summary>
+    /// The number of <see cref="TimeSpan"/> (and <see cref="DateTime"/>) ticks in a microsecond.
+    /// </summary>
+    internal const long TimeSpanTicksPerMicrosecond = TimeSpan.TicksPerMillisecond / 1000;
+    /// <summary>
+    /// Gets the system high-resolution timestamp (<see cref="Stopwatch.GetTimestamp"/>) in microseconds, the unit of <see cref="AmbientClock.Microseconds"/> on every platform.
+    /// </summary>
+    /// <returns>The current system timestamp, in microseconds.</returns>
+    public static long SystemMicroseconds()
     {
-        long timestamp = Stopwatch.GetTimestamp();
-        if (StopwatchToTimeSpanDivisor == 1 && StopwatchToTimeSpanMultiplier == 1) return timestamp;   // Windows: Stopwatch.Frequency is already TimeSpan.TicksPerSecond, so the boundary costs nothing
-        return FlooredScale(timestamp, StopwatchToTimeSpanMultiplier, StopwatchToTimeSpanDivisor);
+        return FlooredScale(Stopwatch.GetTimestamp(), StopwatchToMicrosecondsMultiplier, StopwatchToMicrosecondsDivisor);
     }
     /// <summary>
-    /// Converts a timestamp in <see cref="TimeSpan"/> ticks (from <see cref="SystemTicks"/> or <see cref="AmbientClock.Ticks"/>) to UTC <see cref="DateTime"/> ticks.
+    /// Converts a number of microseconds to the <see cref="TimeSpan"/> it spans, exactly.
     /// </summary>
-    /// <param name="timestamp">A timestamp in <see cref="TimeSpan"/> ticks.</param>
+    /// <param name="microseconds">The number of microseconds.</param>
+    /// <returns>The equivalent <see cref="TimeSpan"/>.</returns>
+    public static TimeSpan MicrosecondsToTimeSpan(long microseconds)
+    {
+        return new TimeSpan(microseconds * TimeSpanTicksPerMicrosecond);
+    }
+    /// <summary>
+    /// Converts a <see cref="TimeSpan"/> to whole microseconds, rounding toward negative infinity.
+    /// </summary>
+    /// <param name="timeSpan">The <see cref="TimeSpan"/>.</param>
+    /// <returns>The number of whole microseconds in <paramref name="timeSpan"/>.</returns>
+    public static long TimeSpanToMicroseconds(TimeSpan timeSpan)
+    {
+        return FlooredScale(timeSpan.Ticks, 1, TimeSpanTicksPerMicrosecond);
+    }
+    /// <summary>
+    /// Converts a timestamp in microseconds (from <see cref="SystemMicroseconds"/> or <see cref="AmbientClock.Microseconds"/>) to UTC <see cref="DateTime"/> ticks.
+    /// </summary>
+    /// <param name="timestamp">A timestamp in microseconds.</param>
     /// <returns>The number of UTC <see cref="DateTime "/>ticks.</returns>
     public static long TimestampToDateTime(long timestamp)
     {
-        return BaselineDateTimeTicks + (timestamp - BaselineTicks);
+        return BaselineDateTimeTicks + (timestamp - BaselineMicroseconds) * TimeSpanTicksPerMicrosecond;
     }
     /// <summary>
-    /// Converts UTC <see cref="DateTime"/> ticks to a timestamp in <see cref="TimeSpan"/> ticks.
+    /// Converts UTC <see cref="DateTime"/> ticks to a timestamp in microseconds, rounding toward negative infinity.
     /// </summary>
     /// <param name="dateTimeTicks">Ticks from a UTC <see cref="DateTime"/>.</param>
-    /// <returns>The corresponding timestamp, in <see cref="TimeSpan"/> ticks.</returns>
+    /// <returns>The corresponding timestamp, in microseconds.</returns>
     public static long DateTimeToTimestamp(long dateTimeTicks)
     {
-        return BaselineTicks + (dateTimeTicks - BaselineDateTimeTicks);
+        return BaselineMicroseconds + FlooredScale(dateTimeTicks - BaselineDateTimeTicks, 1, TimeSpanTicksPerMicrosecond);
     }
     /// <summary>
     /// Computes <paramref name="value"/> * <paramref name="multiplier"/> / <paramref name="divisor"/> exactly, rounding toward negative infinity.

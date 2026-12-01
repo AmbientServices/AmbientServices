@@ -416,7 +416,7 @@ Clocks should never go backwards.  Ambient clock service implementors must ensur
 
 The `AmbientClock` static class provides an abstraction that automatically uses the system clock if there is no registered clock service.  It also provides a `Pause` function that allows the caller to temporarily pause time as seen by the ambient clock.  The `SkipAhead` function allows the caller to move the paused clock forward (ignored if the clock is not paused).  `AmbientClock` can also issue an `AmbientCancellationToken` that is cancelled by the ambient clock service.
 The `AmbientStopwatch` class provides a time measuring class similar to the framework's `Stopwatch` class, but pauses when the ambient clock is paused.
-Every tick these classes expose (`AmbientClock.Ticks`, `AmbientClock.SkipAhead(long)`, `IAmbientClock.Ticks`, the old and new ticks passed to time-changed notifications, `AmbientStopwatch.GetTimestamp`, `AmbientStopwatch.ElapsedTicks`) is a `TimeSpan` tick (100 nanoseconds) on every platform, and `AmbientStopwatch.Frequency` is always `TimeSpan.TicksPerSecond` (10,000,000).  Unlike `Stopwatch.Frequency` (10,000,000 on Windows, 1,000,000,000 on Linux and macOS), nothing here varies by platform, and an `IAmbientClock` implementation must report its `Ticks` in `TimeSpan` ticks too.
+Every count of time these classes expose (`AmbientClock.Microseconds`, `AmbientClock.SkipAhead(long)`, `IAmbientClock.Microseconds`, the old and new times passed to time-changed notifications, `AmbientStopwatch.GetTimestamp`, `AmbientStopwatch.ElapsedMicroseconds`) is in microseconds on every platform, and `AmbientStopwatch.Frequency` is always 1,000,000.  Unlike `Stopwatch.Frequency` (10,000,000 on Windows, 1,000,000,000 on Linux and macOS), nothing here varies by platform, and an `IAmbientClock` implementation must report its `Microseconds` in microseconds too.  A `TimeSpan` passed to `SkipAhead` is floored to the microsecond.
 The `AmbientTimer` class provides a callback similar to the framework's `Timer` class, but follows the ambient clock.
 
 ### Usage
@@ -828,8 +828,8 @@ Statistics can be used to track memory allocated, time waited, minimum or maximu
 Each statistic can be incremented or decremented, added-to, set to a new raw value, or conditionally set if it is a new minimum or maximum value.
 Ratios of two statistics or their changes can be used to track things like average sizes or times, events per second, bytes per second, cache hit ratios, etc.
 A statistic named `"ExecutionTime"` is defined by the system and holds the time elapsed since the statistics system started.
-Every time-valued statistic, including `"ExecutionTime"` and every statistic from `GetOrAddTimeBasedStatistic`, holds raw samples in `TimeSpan` ticks (100 nanoseconds) with a `FixedFloatingPointAdjustment` of `TimeSpan.TicksPerSecond` (10,000,000, also available as `IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment`), so its adjusted value is in seconds and its raw samples mean the same thing on every platform.
-Update time-based statistics with `TimeSpan` ticks: `AmbientStopwatch.ElapsedTicks`, `AmbientStopwatch.Elapsed.Ticks` and differences of `AmbientClock.Ticks` all are, on every platform.  Never use raw `System.Diagnostics.Stopwatch` ticks, whose frequency differs between platforms (10,000,000 per second on Windows, 1,000,000,000 on Linux and macOS).  All operations are lock-free.  `Min` and `Max` statistics use an optimistic atomic update loop.
+Every time-valued statistic, including `"ExecutionTime"` and every statistic from `GetOrAddTimeBasedStatistic`, holds raw samples in microseconds with a `FixedFloatingPointAdjustment` of 1,000,000 (also available as `IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment`), so its adjusted value is in seconds and its raw samples mean the same thing on every platform.
+Update time-based statistics with microseconds: `AmbientStopwatch.ElapsedMicroseconds` and differences of `AmbientClock.Microseconds` or `AmbientStopwatch.GetTimestamp()` all are, on every platform.  Never use `TimeSpan` ticks or raw `System.Diagnostics.Stopwatch` ticks, whose frequency differs between platforms (10,000,000 per second on Windows, 1,000,000,000 on Linux and macOS).  All operations are lock-free.  `Min` and `Max` statistics use an optimistic atomic update loop.
 
 ### Helpers
 The `IAmbientStatisticReader` interface provides read access to an individual statistic.
@@ -955,7 +955,7 @@ public class RequestTracker : IDisposable
             {
                 _requestType.PendingRequests?.AddRaw(-1);
                 _requestType.TotalRequests?.IncrementRaw();
-                _requestType.TotalProcessingTime?.AddRaw(_stopwatch.Elapsed.Ticks);   // time statistics are in TimeSpan ticks on every platform
+                _requestType.TotalProcessingTime?.AddRaw(_stopwatch.ElapsedMicroseconds);   // time statistics are in microseconds on every platform
             }
 
             // TODO: free unmanaged resources (unmanaged objects) and override finalizer
@@ -1027,7 +1027,7 @@ Of course, this estimate will be wildly incorrect if the service, while running 
 The `AmbientServiceProfilerCoordinator` allows users to create service profilers for various contexts, including the current call context, rotating time windows of a given time span, or the process as a whole.
 The call context profiler and process-wide profiler implement the `IAmbientServiceProfile` interface, and the time window profiler calls an async delegate with an instance of that interface, each contains the profile for the context it came from.
 `IAmbientServiceProfile` provides access to a scope name and and enumeration of `AmbientServiceProfilerAccumulator` instance, each of which has the statistics for a given system or system group.
-`AmbientServiceProfilerAccumulator.TotalTicksUsed` and `CriticalPathTicksUsed` are in `TimeSpan` ticks on every platform (`TimeUsed` and `CriticalPathTimeUsed` give the same values as `TimeSpan`s).
+`AmbientServiceProfilerAccumulator.TotalMicrosecondsUsed` and `CriticalPathMicrosecondsUsed` are in microseconds on every platform (`TimeUsed` and `CriticalPathTimeUsed` give the same values as `TimeSpan`s).
 
 ### Settings
 `AmbientServiceProfilerCoordinator-DefaultSystemGroupTransform`: A `Regex` string used to transform the system identifier to a group identifier.
@@ -1126,7 +1126,7 @@ class ProfileReporter
         Dictionary<string, long> serviceProfile = new();
         foreach (AmbientServiceProfilerAccumulator record in profile.ProfilerStatistics)
         {
-            serviceProfile.Add(record.Group, record.TotalTicksUsed);
+            serviceProfile.Add(record.Group, record.TotalMicrosecondsUsed);
         }
         Interlocked.Exchange(ref _mostRecentWindowServiceProfile, serviceProfile);
         return Task.CompletedTask;
@@ -1152,7 +1152,7 @@ An instance of the `AmbientBottleneck` class is used to represent each bottlenec
 Each bottleneck has a unique string identifier, a description, an algorithm indicating how blocking occurs, and an optional limit and time window for that limit.
 When code enters the bottleneck, it calls `EnterBottleneck` on the `AmbientBottleneck` instance.
 This function returns an `AmbientBottleneckAccessor` instance which scopes access to the bottleneck.
-`AmbientBottleneckAccessor.AccessDurationTicks`, and `LimitUsed` for an automatic bottleneck (whose usage is its elapsed time), are in `TimeSpan` ticks on every platform, so an automatic bottleneck's limit is in `TimeSpan` ticks per `LimitPeriod` too.
+`AmbientBottleneckAccessor.AccessDurationMicroseconds`, and `LimitUsed` for an automatic bottleneck (whose usage is its elapsed time), are in microseconds on every platform, so an automatic bottleneck's limit is in microseconds per `LimitPeriod` too.
 The Automatic property on `AmbientBottleneck` identifies whether or not the timing of the scope of the `AmbientBottleneckAccessor` instance automatically sets the bottleneck usage, or whether the usage is set manually using `SetUsage` and/or `AddUsage` on the `AmbientBottleneckAccessor` instance.
 Note that bottlenecks will sometimes overlap, such that multiple bottlenecks have been entered at the same time, but users of the system should be sure that if the bottlenecks are associated with exclusive access, such as a mutex, that in order to avoid deadlock, entry to such bottlenecks should be strictly ordered.
 
