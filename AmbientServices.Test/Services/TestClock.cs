@@ -43,7 +43,7 @@ public class TestClock
     public void PausedClock()
     {
         AmbientClock.PausedAmbientClock clock = new();
-        long baselineTicks = clock.Ticks;
+        long baselineMicroseconds = clock.Microseconds;
         IAmbientClock pausedClock = null;
         long oldTicks = 0;
         long newTicks = 0;
@@ -53,8 +53,8 @@ public class TestClock
         clock.SkipAhead(10000);
         Assert.IsNotNull(pausedClock);
         Assert.AreEqual(clock, pausedClock);
-        Assert.AreEqual(baselineTicks, oldTicks);
-        Assert.AreEqual(baselineTicks + 10000, newTicks);
+        Assert.AreEqual(baselineMicroseconds, oldTicks);
+        Assert.AreEqual(baselineMicroseconds + 10000, newTicks);
         Assert.AreEqual(clock, pausedClock);
         Assert.IsTrue(newUtcDateTime > oldUtcDateTime);
     }
@@ -91,7 +91,7 @@ public class TestClock
     public async Task ClockSystem()
     {
         Assert.IsTrue(AmbientClock.IsSystemClock);
-        long startTicks = AmbientClock.Ticks;
+        long startTicks = AmbientClock.Microseconds;
         Assert.IsTrue(AmbientClock.IsSystemClock);
         TimeSpan startElapsed = AmbientClock.Elapsed;
         Assert.IsTrue(AmbientClock.IsSystemClock);
@@ -99,7 +99,7 @@ public class TestClock
         Assert.IsTrue(AmbientClock.IsSystemClock);
         await AmbientClock.TaskDelay(100);
         Assert.IsTrue(AmbientClock.IsSystemClock);
-        long testTicks = AmbientClock.Ticks;
+        long testTicks = AmbientClock.Microseconds;
         Assert.IsTrue(AmbientClock.IsSystemClock);
         TimeSpan testElapsed = AmbientClock.Elapsed;
         Assert.IsTrue(AmbientClock.IsSystemClock);
@@ -120,7 +120,7 @@ public class TestClock
 
         DateTime end = DateTime.UtcNow;
         Assert.IsTrue(AmbientClock.IsSystemClock);
-        long endTicks = AmbientClock.Ticks;
+        long endTicks = AmbientClock.Microseconds;
         Assert.IsTrue(AmbientClock.IsSystemClock);
         TimeSpan endElapsed = AmbientClock.Elapsed;
         Assert.IsTrue(AmbientClock.IsSystemClock);
@@ -136,18 +136,18 @@ public class TestClock
     {
         using (AmbientClock.Pause())
         {
-            long startTicks = AmbientClock.Ticks;
+            long startTicks = AmbientClock.Microseconds;
             TimeSpan startElapsed = AmbientClock.Elapsed;
             DateTime start = DateTime.UtcNow;
             await Task.Delay(100);
             await AmbientClock.TaskDelay(100);
-            long testTicks = AmbientClock.Ticks;
+            long testTicks = AmbientClock.Microseconds;
             TimeSpan testElapsed = AmbientClock.Elapsed;
             DateTime test = AmbientClock.UtcNow;
             await Task.Delay(100, default);
             await AmbientClock.TaskDelay(100, default);
             DateTime end = DateTime.UtcNow;
-            long endTicks = AmbientClock.Ticks;
+            long endTicks = AmbientClock.Microseconds;
             TimeSpan endElapsed = AmbientClock.Elapsed;
             Assert.IsTrue(start <= test && test <= end);
             Assert.IsTrue(startTicks <= testTicks && testTicks <= endTicks);
@@ -166,18 +166,18 @@ public class TestClock
     {
         using (new ScopedLocalServiceOverride<IAmbientClock>(null))
         {
-            long startTicks = AmbientClock.Ticks;
+            long startTicks = AmbientClock.Microseconds;
             TimeSpan startElapsed = AmbientClock.Elapsed;
             DateTime start = DateTime.UtcNow;
             await Task.Delay(100);
-            long testTicks = AmbientClock.Ticks;
+            long testTicks = AmbientClock.Microseconds;
             TimeSpan testElapsed = AmbientClock.Elapsed;
             DateTime test = AmbientClock.UtcNow;
             DateTime testLocal = AmbientClock.Now;
             Assert.IsLessThan(10000000, Math.Abs((test.ToLocalTime() - testLocal).Ticks));
             await Task.Delay(100);
             DateTime end = DateTime.UtcNow;
-            long endTicks = AmbientClock.Ticks;
+            long endTicks = AmbientClock.Microseconds;
             TimeSpan endElapsed = AmbientClock.Elapsed;
             Assert.IsTrue(start <= test && test <= end, $"{start}/{test}/{end}");
             Assert.IsTrue(startTicks <= testTicks && testTicks <= endTicks, $"{startTicks}/{testTicks}/{endTicks}");
@@ -190,15 +190,15 @@ public class TestClock
     [TestMethod]
     public async Task StopwatchTest()
     {
-        long timestamp1 = Stopwatch.GetTimestamp();
+        long timestamp1 = (long)(Stopwatch.GetTimestamp() * 1_000_000.0 / Stopwatch.Frequency);   // AmbientStopwatch timestamps are microseconds on every platform (double, since an integer product overflows within minutes on a 1 GHz stopwatch)
         long timestamp2 = AmbientStopwatch.GetTimestamp();
-        Assert.IsLessThan(Stopwatch.Frequency * 10, Math.Abs(timestamp1 - timestamp2));    // if this fails, it means that either there is a bug or the two lines above took 10+ seconds to run
+        Assert.IsLessThan(1_000_000 * 10, Math.Abs(timestamp1 - timestamp2));    // if this fails, it means that either there is a bug or the two lines above took 10+ seconds to run
         using (AmbientClock.Pause())
         {
             AmbientStopwatch stopwatch = new(true);
             await Task.Delay(100);
             Assert.AreEqual(0, stopwatch.Elapsed.TotalMilliseconds);
-            Assert.AreEqual(0, stopwatch.ElapsedTicks);
+            Assert.AreEqual(0, stopwatch.ElapsedMicroseconds);
             Assert.IsTrue(stopwatch.Elapsed == TimeSpan.Zero);
             stopwatch = new AmbientStopwatch(true);
             TimeSpan delay = TimeSpan.FromMilliseconds(100);
@@ -217,14 +217,14 @@ public class TestClock
         {
             AmbientStopwatch stopwatch = new(false);
             Assert.AreEqual(0, stopwatch.Elapsed.TotalMilliseconds);
-            Assert.AreEqual(0, stopwatch.ElapsedTicks);
+            Assert.AreEqual(0, stopwatch.ElapsedMicroseconds);
             await Task.Delay(100);
             Assert.AreEqual(0, stopwatch.Elapsed.TotalMilliseconds);
-            Assert.AreEqual(0, stopwatch.ElapsedTicks);
+            Assert.AreEqual(0, stopwatch.ElapsedMicroseconds);
             stopwatch = new AmbientStopwatch(true);
             await Task.Delay(100);
             Assert.IsGreaterThan(0, stopwatch.Elapsed.TotalMilliseconds);
-            Assert.IsGreaterThan(0, stopwatch.ElapsedTicks);
+            Assert.IsGreaterThan(0, stopwatch.ElapsedMicroseconds);
         }
     }
     /// <summary>
@@ -260,7 +260,7 @@ public class TestClock
     [TestMethod]
     public void StopwatchEmulation()
     {
-        Assert.AreEqual(Stopwatch.Frequency, AmbientStopwatch.Frequency);
+        Assert.AreEqual(1_000_000, AmbientStopwatch.Frequency);   // microseconds, not Stopwatch.Frequency, which varies by platform
         Assert.AreEqual(Stopwatch.IsHighResolution, AmbientStopwatch.IsHighResolution);
         using (AmbientClock.Pause())
         {
@@ -299,12 +299,12 @@ public class TestClock
             stopwatch.Start();
             stopwatch.Start();
             await Task.Delay(100);
-            Assert.IsGreaterThan(0, stopwatch.ElapsedTicks);
+            Assert.IsGreaterThan(0, stopwatch.ElapsedMicroseconds);
             stopwatch.Stop();
             stopwatch.Stop();
-            long elapsed = stopwatch.ElapsedTicks;
+            long elapsed = stopwatch.ElapsedMicroseconds;
             await Task.Delay(100);
-            Assert.AreEqual(elapsed, stopwatch.ElapsedTicks);
+            Assert.AreEqual(elapsed, stopwatch.ElapsedMicroseconds);
             stopwatch.Start();
             stopwatch.Reset();
             Assert.IsLessThan(1000, stopwatch.Elapsed.Ticks);  // this could fail if there is lots of CPU contention
@@ -978,7 +978,7 @@ public class TestClock
             timer.Enabled = true;
             timer.Interval = 100;
             Assert.AreEqual(0, elapsed);
-            clock.SkipAhead(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(100).Ticks));
+            clock.SkipAhead(100_000);    // 100 ms in microseconds
             Assert.AreEqual(1, elapsed);
             Assert.AreEqual(0, disposed);
         }
@@ -1001,11 +1001,11 @@ public class TestClock
             timer.AutoReset = true;
             timer.Start();
             Assert.AreEqual(0, elapsed);
-            clock.SkipAhead(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(100).Ticks));
+            clock.SkipAhead(100_000);    // 100 ms in microseconds
             Assert.AreEqual(1, elapsed);
             Assert.AreEqual(0, disposed);
             timer.Stop();
-            clock.SkipAhead(TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(100).Ticks));
+            clock.SkipAhead(100_000);    // 100 ms in microseconds
             Assert.AreEqual(1, elapsed);
             Assert.AreEqual(0, disposed);
         }

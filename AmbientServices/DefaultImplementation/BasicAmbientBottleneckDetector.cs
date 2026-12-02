@@ -17,7 +17,7 @@ namespace AmbientServices;
 /// <pitch>The zero-configuration, in-process bottleneck detector used unless overridden.  Each access costs one accessor allocation, two timestamp reads, and a sink fan-out, so it is cheap enough to leave on in production.</pitch>
 /// <pledge><see cref="IAmbientBottleneckDetector"/></pledge>
 /// <plan>
-/// Entirely stateless except for the sink set (a <see cref="ConcurrentHashSet{T}"/>, so registration is idempotent and fan-out is lock-free).  <see cref="EnterBottleneck"/> stamps a new <see cref="AmbientBottleneckAccessor"/> with <see cref="AmbientClock.Ticks"/> and synchronously notifies registered sinks that also implement <see cref="IAmbientBottleneckEnterNotificationSink"/>; the accessor's disposal calls back into <c>LeaveBottleneck</c>, which synchronously fans the completed access out to every exit sink.  No accumulation, filtering, or ranking happens here — surveyors do that from the broadcast accesses.
+/// Entirely stateless except for the sink set (a <see cref="ConcurrentHashSet{T}"/>, so registration is idempotent and fan-out is lock-free).  <see cref="EnterBottleneck"/> stamps a new <see cref="AmbientBottleneckAccessor"/> with <see cref="AmbientClock.Microseconds"/> and synchronously notifies registered sinks that also implement <see cref="IAmbientBottleneckEnterNotificationSink"/>; the accessor's disposal calls back into <c>LeaveBottleneck</c>, which synchronously fans the completed access out to every exit sink.  No accumulation, filtering, or ranking happens here — surveyors do that from the broadcast accesses.
 /// </plan>
 /// <priority>
 /// <see cref="IAmbientBottleneckDetector"/>
@@ -35,7 +35,7 @@ internal class BasicAmbientBottleneckDetector : IAmbientBottleneckDetector
 
     public AmbientBottleneckAccessor EnterBottleneck(AmbientBottleneck bottleneck)
     {
-        AmbientBottleneckAccessor access = new(this, bottleneck, AmbientClock.Ticks);
+        AmbientBottleneckAccessor access = new(this, bottleneck, AmbientClock.Microseconds);
         foreach (IAmbientBottleneckExitNotificationSink notificationSink in _notificationSinks)
         {
             IAmbientBottleneckEnterNotificationSink? enterSink = notificationSink as IAmbientBottleneckEnterNotificationSink;
@@ -297,11 +297,11 @@ internal class TimeWindowSurveyManager : IAmbientBottleneckExitNotificationSink,
 
     public TimeWindowSurveyManager(TimeSpan windowSize, Func<IAmbientBottleneckSurvey, Task> onWindowComplete, IAmbientBottleneckDetector? bottleneckDetector, Regex? allow, Regex? block)
     {
-        TimeWindowBottleneckSurvey initialSurvey = new(allow, block, AmbientClock.Ticks, windowSize);
+        TimeWindowBottleneckSurvey initialSurvey = new(allow, block, AmbientClock.Microseconds, windowSize);
         _currentWindowSurvey = initialSurvey;
         void rotateTimeWindow(object? s, System.Timers.ElapsedEventArgs e)
         {
-            TimeWindowBottleneckSurvey survey = new(allow, block, AmbientClock.Ticks, windowSize);
+            TimeWindowBottleneckSurvey survey = new(allow, block, AmbientClock.Microseconds, windowSize);
             TimeWindowBottleneckSurvey oldAnalyzer = Interlocked.Exchange(ref _currentWindowSurvey, survey);
             // copy all the accesses still in progress
             survey.SwitchAnalyzer(oldAnalyzer);
@@ -385,17 +385,17 @@ internal class TimeWindowBottleneckSurvey : IAmbientBottleneckExitNotificationSi
 {
     private readonly Regex? _allow;
     private readonly Regex? _block;
-    private readonly long _windowStartStopwatchTicks;
+    private readonly long _windowStartMicroseconds;
     private readonly ConcurrentDictionary<string, AmbientBottleneckAccessor> _metrics;
     private readonly ConcurrentDictionary<string, (long, double)> _startAccessCountAndLimitUsage;
 
-    public TimeWindowBottleneckSurvey(Regex? allow, Regex? block, long stopwatchTicks, TimeSpan windowSize)
+    public TimeWindowBottleneckSurvey(Regex? allow, Regex? block, long microseconds, TimeSpan windowSize)
     {
         string windowName = WindowScope.WindowId(AmbientClock.UtcNow, windowSize);
         ScopeName = "TimeWindow " + windowName + "(" + WindowScope.WindowSize(windowSize) + ")";
         _allow = allow;
         _block = block;
-        _windowStartStopwatchTicks = stopwatchTicks;
+        _windowStartMicroseconds = microseconds;
         _metrics = new ConcurrentDictionary<string, AmbientBottleneckAccessor>();
         _startAccessCountAndLimitUsage = new ConcurrentDictionary<string, (long, double)>();
     }
@@ -413,14 +413,14 @@ internal class TimeWindowBottleneckSurvey : IAmbientBottleneckExitNotificationSi
     {
         if (oldAnalyzer != null)
         {
-            long nowStopwatchTicks = AmbientClock.Ticks;
+            long nowMicroseconds = AmbientClock.Microseconds;
             // enumerate the accessors that are still open
             foreach (AmbientBottleneckAccessor access in oldAnalyzer._metrics.Values)
             {
                 string bottleneckId = access.Bottleneck.Id;
                 (long, double) accessCountAndLimitUsage;
                 if (!_startAccessCountAndLimitUsage.TryGetValue(bottleneckId, out accessCountAndLimitUsage)) accessCountAndLimitUsage = (0, 0);
-                (AmbientBottleneckAccessor, AmbientBottleneckAccessor?) records = access.Split(_windowStartStopwatchTicks, nowStopwatchTicks, accessCountAndLimitUsage.Item1, accessCountAndLimitUsage.Item2);
+                (AmbientBottleneckAccessor, AmbientBottleneckAccessor?) records = access.Split(_windowStartMicroseconds, nowMicroseconds, accessCountAndLimitUsage.Item1, accessCountAndLimitUsage.Item2);
                 // replace the entry in the old dictionary
                 oldAnalyzer._metrics[bottleneckId] = records.Item1;
                 // add the new half into the new window.  note that when the original instance (which we don't own) finishes, it  will behave like a new access when combined with the second half we're putting in now

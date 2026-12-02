@@ -144,13 +144,13 @@ internal readonly struct CpuSample : IEquatable<CpuSample>
 #endif
         Process.GetCurrentProcess();
 
-    private readonly long _wallClockTicks;
-    private readonly long _processTicks;
+    private readonly long _wallClockMicroseconds;
+    private readonly long _processMicroseconds;
 
-    private CpuSample(long wallClockTicks = 0, long processTicks = 0)
+    private CpuSample(long wallClockMicroseconds = 0, long processMicroseconds = 0)
     {
-        _wallClockTicks = wallClockTicks;
-        _processTicks = processTicks;
+        _wallClockMicroseconds = wallClockMicroseconds;
+        _processMicroseconds = processMicroseconds;
     }
     /// <summary>
     /// Checks if this sample is equal to another object.
@@ -159,7 +159,7 @@ internal readonly struct CpuSample : IEquatable<CpuSample>
     /// <returns>true if the objects are logically equal, otherwise false.</returns>
     public bool Equals(CpuSample other)
     {
-        return _wallClockTicks == other._wallClockTicks && _processTicks == other._processTicks;
+        return _wallClockMicroseconds == other._wallClockMicroseconds && _processMicroseconds == other._processMicroseconds;
     }
     /// <summary>
     /// Checks if this sample is equal to another object.
@@ -176,7 +176,7 @@ internal readonly struct CpuSample : IEquatable<CpuSample>
     /// <returns>The hash code.</returns>
     public override int GetHashCode()
     {
-        return _wallClockTicks.GetHashCode() ^ _processTicks.GetHashCode();
+        return _wallClockMicroseconds.GetHashCode() ^ _processMicroseconds.GetHashCode();
     }
     /// <summary>
     /// Checks if two samples are equal.
@@ -206,9 +206,9 @@ internal readonly struct CpuSample : IEquatable<CpuSample>
     /// <returns>The average CPU utilization (between 0.0 and 1.0) for the calling process between the time <paramref name="first"/> was taken and the time <paramref name="second"/> was taken.</returns>
     public static float CpuUtilization(CpuSample first, CpuSample second)
     {
-        long wallTicks = second._wallClockTicks - first._wallClockTicks;
-        long cpuTicks = second._processTicks - first._processTicks;
-        return Math.Min(1.0f, Math.Max(0.0f, (cpuTicks * 1.0f) / wallTicks / Environment.ProcessorCount));
+        long wallMicroseconds = second._wallClockMicroseconds - first._wallClockMicroseconds;
+        long cpuMicroseconds = second._processMicroseconds - first._processMicroseconds;
+        return Math.Min(1.0f, Math.Max(0.0f, (cpuMicroseconds * 1.0f) / wallMicroseconds / Environment.ProcessorCount));
     }
     /// <summary>
     /// Samples the current CPU state for the process.
@@ -216,11 +216,11 @@ internal readonly struct CpuSample : IEquatable<CpuSample>
     /// <returns>A <see cref="CpuSample"/> containing the state.</returns>
     public static CpuSample GetSample()
     {
-        return new(Stopwatch.GetTimestamp(),
+        return new(AmbientServices.Utilities.TimeSpanUtilities.SystemMicroseconds(),
 #if NET5_0_OR_GREATER
             OperatingSystem.IsBrowser() ? 0 : 
 #endif
-            GetCurrentProcess()?.TotalProcessorTime.Ticks ?? 0);
+            AmbientServices.Utilities.TimeSpanUtilities.TimeSpanToMicroseconds(GetCurrentProcess()?.TotalProcessorTime ?? TimeSpan.Zero));   // both sides in microseconds
     }
 }
 

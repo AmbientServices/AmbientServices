@@ -358,35 +358,35 @@ public class TestBottleneckDetector
         using (AmbientClock.Pause())
         {
             BasicAmbientBottleneckDetector bd = new();
-            long limitStopwatchTicks = TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(1000).Ticks);
-            long useStopwatchTicks = TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(TimeSpan.FromMilliseconds(300).Ticks);
+            long limitMicroseconds = 1_000_000;     // one second of use, in microseconds
+            long useMicroseconds = 300_000;
             TimeSpan limitPeriod = TimeSpan.FromSeconds(7);
-            long limitPeriodStopwatchTicks = TimeSpanUtilities.TimeSpanTicksToStopwatchTicks(limitPeriod.Ticks);
-            AmbientBottleneck bottleneckDetectorAccessRecordPropertiesBottleneck = new("BottleneckDetectorAccessRecordProperties-LinearTest", AmbientBottleneckUtilizationAlgorithm.Linear, true, "BottleneckDetectorAccessRecordProperties Test", limitStopwatchTicks, limitPeriod);
+            long limitPeriodMicroseconds = (long)limitPeriod.TotalMilliseconds * 1000;
+            AmbientBottleneck bottleneckDetectorAccessRecordPropertiesBottleneck = new("BottleneckDetectorAccessRecordProperties-LinearTest", AmbientBottleneckUtilizationAlgorithm.Linear, true, "BottleneckDetectorAccessRecordProperties Test", limitMicroseconds, limitPeriod);
             AmbientBottleneckAccessor a1 = null;
             try
             {
                 DateTime start = AmbientClock.UtcNow;
-                long startTicks = AmbientClock.Ticks;
+                long startTicks = AmbientClock.Microseconds;
                 a1 = new AmbientBottleneckAccessor(bd, bottleneckDetectorAccessRecordPropertiesBottleneck, startTicks);
                 // time should be paused here, so we should always get zero back when we ask how long it's been
                 Assert.AreEqual(0, a1.AccessCount);
-                Assert.AreEqual(0, a1.AccessDurationStopwatchTicks, $"Begin: {a1.AccessBegin}({a1.AccessBeginStopwatchTimestamp}), End: {a1.AccessEnd}({a1.AccessEndStopwatchTimestamp}), Count: {a1.AccessCount}, Utilization: {a1.Utilization}, LimitUsed: {a1.LimitUsed}, AmbientTicks: {AmbientClock.Ticks}, startTicks: {startTicks}");
+                Assert.AreEqual(0, a1.AccessDurationMicroseconds, $"Begin: {a1.AccessBegin}({a1.AccessBeginTimestamp}), End: {a1.AccessEnd}({a1.AccessEndTimestamp}), Count: {a1.AccessCount}, Utilization: {a1.Utilization}, LimitUsed: {a1.LimitUsed}, AmbientTicks: {AmbientClock.Microseconds}, startTicks: {startTicks}");
                 Assert.AreEqual(start, a1.AccessBegin);
                 Assert.IsNull(a1.AccessEnd);
                 Assert.AreEqual(0, a1.LimitUsed);
                 Assert.AreEqual(0, a1.Utilization);
                 // now we'll unpause time, skip ahead, and pause again
-                AmbientClock.SkipAhead(useStopwatchTicks);
+                AmbientClock.SkipAhead(useMicroseconds);
                 a1.Dispose();
                 Assert.AreEqual(1, a1.AccessCount);
-                Assert.AreEqual(useStopwatchTicks, a1.AccessDurationStopwatchTicks);
+                Assert.AreEqual(useMicroseconds, a1.AccessDurationMicroseconds);
                 Assert.AreEqual(start, a1.AccessBegin);
                 Assert.AreEqual(AmbientClock.UtcNow, a1.AccessEnd);
                 DateTime accessEnd = a1.AccessEnd ?? AmbientClock.UtcNow;
-                Assert.AreEqual(useStopwatchTicks, TimeSpanUtilities.TimeSpanTicksToStopwatchTicks((accessEnd - a1.AccessBegin).Ticks));
-                Assert.AreEqual(useStopwatchTicks, (long)a1.LimitUsed);
-                Assert.AreEqual((1.0 * useStopwatchTicks / useStopwatchTicks) / (1.0 * limitStopwatchTicks / limitPeriodStopwatchTicks), a1.Utilization);
+                Assert.AreEqual(useMicroseconds, (accessEnd - a1.AccessBegin).Ticks / 10);
+                Assert.AreEqual(useMicroseconds, (long)a1.LimitUsed);
+                Assert.AreEqual((1.0 * useMicroseconds / useMicroseconds) / (1.0 * limitMicroseconds / limitPeriodMicroseconds), a1.Utilization);
                 Assert.AreNotEqual(0, a1.GetHashCode());
             }
             finally

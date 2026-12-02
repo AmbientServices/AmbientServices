@@ -9,7 +9,7 @@ namespace AmbientServices;
 /// An interface to create and manage system statistics, which provide long-lived high-performance tracking of accumulated, minimum, maximum, or raw samples.
 /// Statistics can be used to track memory allocated, time waited, minimum or maximum sizes or times, request processing time, cache hit and misses, etc.
 /// Ratios of two statistics can be used to track things like average sizes or times, events per second, bytes per second, hit ratios, etc.
-/// All times are in terms of ticks whose frequency is <see cref="System.Diagnostics.Stopwatch.Frequency"/>.
+/// All time-valued statistics hold raw samples in microseconds with a <see cref="IAmbientStatisticReader.FixedFloatingPointAdjustment"/> of 1,000,000, on every platform, so their adjusted values are seconds.
 /// </summary>
 /// <remarks>
 /// <pitch>
@@ -19,6 +19,7 @@ namespace AmbientServices;
 /// <pledge>
 /// Statistics are identified by dash-delimited IDs and live until removed: a get-or-add call returns the already-registered statistic for an ID unless replacement is explicitly requested, so independent components can safely share a statistic by agreeing on its ID.  Disposing a returned statistic deregisters it; removal and disposal stop reporting but never invalidate outstanding references.
 /// Each statistic carries immutable metadata (name, description, units, fixed-floating-point adjustment, aggregation preferences, missing-sample handling) that tells consumers how to display and aggregate its samples; only the sample value itself changes after creation.
+/// Time-valued statistics (the built-in execution-time statistic and every statistic from <see cref="GetOrAddTimeBasedStatistic"/>) have one unit on every platform: raw samples are microseconds and the adjustment is 1,000,000 (see <see cref="IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment"/>), never the platform-dependent <see cref="System.Diagnostics.Stopwatch.Frequency"/>, so samples recorded on different operating systems are comparable as they are.
 /// A built-in execution-time statistic always exists, cannot be removed, and serves as the standard denominator for rate ratios.  Ratio statistics are pure descriptors — they carry no samples of their own and must be computed from their numerator/denominator statistics after aggregation.
 /// All operations are thread-safe and safe to call from any call context.
 /// </pledge>
@@ -30,7 +31,7 @@ namespace AmbientServices;
 public interface IAmbientStatistics
 {
     /// <summary>
-    /// Gets the built-in execution time statistic.
+    /// Gets the built-in execution time statistic, whose raw value is the number of microseconds elapsed since the statistics system started, with a <see cref="IAmbientStatisticReader.FixedFloatingPointAdjustment"/> of 1,000,000 on every platform.
     /// </summary>
     public IAmbientStatisticReader ExecutionTime { get; }
     /// <summary>
@@ -48,16 +49,17 @@ public interface IAmbientStatistics
     IAmbientStatisticReader? ReadStatistic(string id);
     /// <summary>
     /// Adds or updates a time-based statistic with the specified identifier, description, and properties.
-    /// Time-based statistics are always in seconds.
+    /// Time-based statistics are always in seconds: raw samples are microseconds and the <see cref="IAmbientStatisticReader.FixedFloatingPointAdjustment"/> is 1,000,000, on every platform.
+    /// Update them with microseconds (for example <c>statistic.AddRaw(stopwatch.ElapsedMicroseconds)</c>), such as <see cref="AmbientStopwatch.ElapsedMicroseconds"/> or a difference of <see cref="AmbientClock.Microseconds"/> (both microseconds on every platform), never with <see cref="TimeSpan"/> ticks or raw <see cref="System.Diagnostics.Stopwatch"/> ticks, whose frequency varies by platform.
     /// </summary>
     /// <param name="type">The <see cref="AmbientStatisticType"/> for the statistic.</param>
     /// <param name="id">A dash-delimited identifier for the statistic.</param>
     /// <param name="name">A name for the statistic, presumably to use as a chart title.</param>
     /// <param name="description">A human-readable description for the statistic.</param>
     /// <param name="replaceIfAlreadyExists">true to use a new statistic even if one already exists, false to return an existing statistic if one already exists.  Default is false.</param>
-    /// <param name="initialValue">The initial value for the statistic, if it is created.</param>
-    /// <param name="minimumValue">An optional value indicating the minimum possible value, if applicable.</param>
-    /// <param name="maximumValue">An optional value indicating the maximum possible value, if applicable.</param>
+    /// <param name="initialValue">The initial value for the statistic, in microseconds, if it is created.</param>
+    /// <param name="minimumValue">An optional value indicating the minimum possible value, in microseconds, if applicable.</param>
+    /// <param name="maximumValue">An optional value indicating the maximum possible value, in microseconds, if applicable.</param>
     /// <param name="temporalAggregationTypes">A set of <see cref="AggregationTypes"/> indicating how this statistic should be aggregated over time.</param>
     /// <param name="spatialAggregationTypes">A set of <see cref="AggregationTypes"/> indicating how this statistic should be aggregated across systems.</param>
     /// <param name="preferredTemporalAggregationType">A single <see cref="AggregationTypes"/> indicating the default way this statistic should be aggregated over time.</param>
@@ -432,6 +434,10 @@ public interface IAmbientRatioStatistic : IDisposable
 public static class IAmbientStatisticsExtensions
 {
     /// <summary>
+    /// The <see cref="IAmbientStatisticReader.FixedFloatingPointAdjustment"/> of every time-valued statistic: 1,000,000, because raw time samples are microseconds on every platform.
+    /// </summary>
+    public const double TimeBasedFixedFloatingPointAdjustment = 1_000_000;
+    /// <summary>
     /// Sets the statistic sample value in the units specified by <see cref="IAmbientStatisticReader.AdjustedUnits"/>, adjusting it by dividing by <see cref="IAmbientStatisticReader.FixedFloatingPointAdjustment"/> in the process.  Thread-safe, possibly interlocked.
     /// </summary>
     /// <param name="statistic">The <see cref="IAmbientStatistic"/> whose value should be set.</param>
@@ -562,6 +568,7 @@ public static class IAmbientStatisticsExtensions
     }
     /// <summary>
     /// Adds or updates a time-based statistic (in seconds) whose aggregations are those of <paramref name="profile"/> (see <see cref="AggregationProfiles"/>).
+    /// Raw samples are microseconds and the adjustment is <see cref="TimeBasedFixedFloatingPointAdjustment"/>, on every platform.
     /// </summary>
     /// <param name="statistics">The <see cref="IAmbientStatistics"/> to add the statistic to.</param>
     /// <param name="type">The <see cref="AmbientStatisticType"/> for the statistic.</param>
@@ -570,9 +577,9 @@ public static class IAmbientStatisticsExtensions
     /// <param name="description">A human-readable description for the statistic.</param>
     /// <param name="profile">The <see cref="AggregationProfile"/> saying how the statistic's values combine over time and across systems.</param>
     /// <param name="replaceIfAlreadyExists">true to use a new statistic even if one already exists, false to return an existing statistic if one already exists.  Default is false.</param>
-    /// <param name="initialValue">The initial value for the statistic, if it is created.</param>
-    /// <param name="minimumValue">An optional value indicating the minimum possible value, if applicable.</param>
-    /// <param name="maximumValue">An optional value indicating the maximum possible value, if applicable.</param>
+    /// <param name="initialValue">The initial value for the statistic, in microseconds, if it is created.</param>
+    /// <param name="minimumValue">An optional value indicating the minimum possible value, in microseconds, if applicable.</param>
+    /// <param name="maximumValue">An optional value indicating the maximum possible value, in microseconds, if applicable.</param>
     /// <param name="missingSampleHandling">A <see cref="MissingSampleHandling"/> indicating how clients should treat missing samples from this statistic.</param>
     /// <returns>An <see cref="IAmbientStatistic"/> the caller can use to update the statistic samples.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="profile"/> is not one a statistic of <paramref name="type"/> may have (a cumulative statistic may only be a <see cref="AggregationProfile.Count"/>).</exception>

@@ -688,7 +688,7 @@ public class RequestType
         IAmbientStatistics? ambientStatistics = AmbientStatistics.Local;
         PendingRequests = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Raw, typeName + "-RequestsPending", "Pending Requests", "The number of requests currently executing", false, 0, null, null, "", 1.0);
         TotalRequests = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-TotalRequests", "Total Requests", "The total number of requests that have finished executing", false, 0, null, null, "", 1.0);
-        TotalProcessingTime = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-TotalProcessingTime", "Total Processing Time", "The total time spent processing requests (only includes completed requests)", false, 0, null, null, "seconds", Stopwatch.Frequency);
+        TotalProcessingTime = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-TotalProcessingTime", "Total Processing Time", "The total time spent processing requests (only includes completed requests)", false, 0, null, null, "seconds", IAmbientStatisticsExtensions.TimeBasedFixedFloatingPointAdjustment);
         Retries = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-Retries", "Retries", "The total number of retries", false, 0, null, null, "", 1.0);
         Failures = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-Failures", "Failures", "The total number of failures", false, 0, null, null, "", 1.0);
         Timeouts = ambientStatistics?.GetOrAddStatistic(AmbientStatisticType.Cumulative, typeName + "-Timeouts", "Timeouts", "The total number of timeouts", false, 0, null, null, "", 1.0);
@@ -772,7 +772,7 @@ public class RequestTracker : IDisposable
             {
                 _requestType.PendingRequests?.AddRaw(-1);
                 _requestType.TotalRequests?.IncrementRaw();
-                _requestType.TotalProcessingTime?.AddRaw(_stopwatch.ElapsedTicks);
+                _requestType.TotalProcessingTime?.AddRaw(_stopwatch.ElapsedMicroseconds);   // time statistics are in microseconds on every platform
             }
 
             // TODO: free unmanaged resources (unmanaged objects) and override finalizer
@@ -1054,7 +1054,7 @@ class ProfileReporter
         Dictionary<string, long> serviceProfile = new();
         foreach (AmbientServiceProfilerAccumulator record in profile.ProfilerStatistics)
         {
-            serviceProfile.Add(record.Group, record.TotalStopwatchTicksUsed);
+            serviceProfile.Add(record.Group, record.TotalMicrosecondsUsed);
         }
         Interlocked.Exchange(ref _mostRecentWindowServiceProfile, serviceProfile);
         return Task.CompletedTask;
