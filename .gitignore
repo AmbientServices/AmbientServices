@@ -161,5 +161,4 @@ $RECYCLE.BIN/
 /coverage.bat
 /.vs
 /coveragereport
-/AmbientServices/AmbientServices.xml
 docs/SecurityConsiderations.md
