@@ -8,6 +8,8 @@ updates:
   # NuGet dependencies
   - package-ecosystem: "nuget"
     directory: "/"
+    # updates land on ready, which runs no CI; master follows ready (CLAUDE.md, "Branches and CI")
+    target-branch: "ready"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -20,6 +22,7 @@ updates:
   # GitHub Actions dependencies
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "ready"
     schedule:
       interval: "weekly"
       day: "monday"

@@ -1,3 +1,6 @@
+# CI IS A BACKSTOP, NOT HOW WE TEST (James, 2026-12-05): local testing is free and GitHub's minutes are not, so a change is tested locally before it is
+# committed, and CI only catches what slipped through. Work lands on the `ready` branch, which runs no CI, and master follows `ready` through a pull request
+# (CLAUDE.md, "Branches and CI"). Every push to master publishes a release to nuget.org, so each promotion is one CI run and one release.
 name: Build and Test
 
 on:
