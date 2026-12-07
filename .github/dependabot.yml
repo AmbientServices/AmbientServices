@@ -8,7 +8,7 @@ updates:
   # NuGet dependencies
   - package-ecosystem: "nuget"
     directory: "/"
-    # updates land on ready, which runs no CI; master follows ready (CLAUDE.md, "Branches and CI")
+    # updates land on ready, which runs no CI; main follows ready (CLAUDE.md, "Branches and CI")
     target-branch: "ready"
     schedule:
       interval: "weekly"
