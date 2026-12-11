@@ -609,4 +609,94 @@ public class TestPseudorandom
         Assert.IsTrue(a != n);
         Assert.IsTrue(n != a);
     }
+    [TestMethod]
+    public void PseudorandomBytesVaryInEveryPosition()
+    {
+        // each position of a 16-byte block, filled 1,000 times, takes on many values; before every eight bytes came from one 64-bit draw, bytes four through seven of every eight were always zero
+        const int Blocks = 1000;
+        HashSet<byte>[] arrayValues = [.. Enumerable.Range(0, 16).Select(_ => new HashSet<byte>())];
+        HashSet<byte>[] spanValues = [.. Enumerable.Range(0, 16).Select(_ => new HashSet<byte>())];
+        HashSet<byte>[] guidValues = [.. Enumerable.Range(0, 16).Select(_ => new HashSet<byte>())];
+        Pseudorandom rand = new(4387617);
+        byte[] block = new byte[16];
+        for (int loop = 0; loop < Blocks; ++loop)
+        {
+            rand.NextBytes(block);
+            for (int position = 0; position < 16; ++position) arrayValues[position].Add(block[position]);
+            rand.NextBytes(block.AsSpan());
+            for (int position = 0; position < 16; ++position) spanValues[position].Add(block[position]);
+            byte[] guid = rand.NextGuid.ToByteArray();
+            for (int position = 0; position < 16; ++position) guidValues[position].Add(guid[position]);
+        }
+        for (int position = 0; position < 16; ++position)
+        {
+            // 1,000 uniform bytes cover about 251 of the 256 values; 200 is far below that, and far above the one value a constant byte takes
+            Assert.IsGreaterThan(200, arrayValues[position].Count, $"array position {position}");
+            Assert.IsGreaterThan(200, spanValues[position].Count, $"span position {position}");
+            Assert.IsGreaterThan(200, guidValues[position].Count, $"guid position {position}");
+        }
+    }
+    [TestMethod]
+    public void PseudorandomBytesUseAllOfEachDraw()
+    {
+        // the bytes are each 64-bit draw, low byte first, so a seed's bytes are pinned to its NextUInt64 values
+        Pseudorandom bytesSource = new(4387617);
+        Pseudorandom valuesSource = bytesSource.Clone();
+        byte[] bytes = bytesSource.NextNewBytes(20);
+        for (int offset = 0; offset < bytes.Length; offset += 8)
+        {
+            ulong value = valuesSource.NextUInt64;
+            for (int position = offset; position < Math.Min(offset + 8, bytes.Length); ++position)
+            {
+                Assert.AreEqual((byte)(value >> (8 * (position - offset))), bytes[position], $"position {position}");
+            }
+        }
+        Assert.AreEqual(valuesSource, bytesSource);
+    }
+    [TestMethod]
+    public void PseudorandomNextSeedsAreDistinctInATightLoop()
+    {
+        // seeds drawn back to back used to repeat whenever the time and the counter they were made from stepped together
+        const int Calls = 1000;
+        HashSet<Pseudorandom> fromNext = [];
+        HashSet<Pseudorandom> fromConstructor = [];
+        for (int call = 0; call < Calls; ++call)
+        {
+            fromNext.Add(Pseudorandom.Next);
+            fromConstructor.Add(new Pseudorandom(true));
+        }
+        Assert.HasCount(Calls, fromNext);
+        Assert.HasCount(Calls, fromConstructor);
+    }
+    [TestMethod]
+    public void PseudorandomNextSeedsComeFromTheAmbientSeedSource()
+    {
+        CountingSeedSource source = new(4387617);
+        using (new ScopedLocalServiceOverride<IAmbientPseudorandomSeedSource>(source))
+        {
+            Assert.AreEqual(new Pseudorandom(4387617L), Pseudorandom.Next);
+            Assert.AreEqual(new Pseudorandom(4387618L), new Pseudorandom(true));
+            Assert.AreEqual(new Pseudorandom(4387619L).NextUInt64, Pseudorandom.Next.NextUInt64);
+            Assert.AreEqual(new Pseudorandom(false), new Pseudorandom());   // a zero seed asks no source
+        }
+        Assert.AreEqual(3, source.Calls);
+        // with the source gone, seeds come from the global stream again
+        Assert.AreNotEqual(new Pseudorandom(4387620L), Pseudorandom.Next);
+    }
+    private sealed class CountingSeedSource : IAmbientPseudorandomSeedSource
+    {
+        private long _nextSeed;         // interlocked
+        private int _calls;             // interlocked
+
+        public CountingSeedSource(long firstSeed)
+        {
+            _nextSeed = firstSeed - 1;
+        }
+        public int Calls => _calls;
+        public long NextSeed()
+        {
+            System.Threading.Interlocked.Increment(ref _calls);
+            return System.Threading.Interlocked.Increment(ref _nextSeed);
+        }
+    }
 }

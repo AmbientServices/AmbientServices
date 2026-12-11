@@ -10,13 +10,13 @@ namespace AmbientServices;
 /// <pitch>Reproducible pseudorandom data of many shapes (integers of every width, ranged values, skewed usually-small values, doubles, decimals, booleans, GUIDs, byte arrays) from an explicit, copyable seed — built for tests and simulations that need replayable randomness, with better small-divisor behavior than <see cref="Random"/>.  Never use it for cryptographic or security-sensitive purposes.</pitch>
 /// <pledge>
 /// Determinism is the contract: two instances with the same seed making the same sequence of calls produce identical values, a <see cref="Clone"/> continues identically to its source, and equality is seed-state equality — so a seed (or a cloned instance) fully captures a reproducible stream.
-/// Every value produced advances the seed; ranged forms return values in [inclusive lower, exclusive upper) and throw when the bounds are inverted; the "usually small" forms cover the full stated range but concentrate results near zero.  Seeds from <see cref="Next"/> or seed-generating construction are distinct in practice even when obtained simultaneously.
+/// Every value produced advances the seed; ranged forms return values in [inclusive lower, exclusive upper) and throw when the bounds are inverted; the "usually small" forms cover the full stated range but concentrate results near zero.  Seeds from <see cref="Next"/> or seed-generating construction are distinct within a process however close together they are obtained, and distinct across processes in practice; when an <see cref="IAmbientPseudorandomSeedSource"/> is set, globally or for the call context, those seeds come from it instead, so code that seeds itself can be made reproducible by its tests.
 /// Instances are mutable and not thread-safe; share streams across threads by giving each thread its own instance or seed.
 /// </pledge>
 /// <plan>
-/// The generator is SplitMix64 (Steele, Lea and Flood, 2014): the seed advances by the golden ratio's 64-bit fraction, and each value is that seed through a mixer of two xor-shift-multiply rounds and a final xor-shift, which spreads every seed bit over every output bit.  Values are therefore evenly distributed and free of runs under any divisor, prime or power of two, and taking any subset of the bits; nearby seeds give unrelated streams.  32-bit values are the high half of one 64-bit draw.  Ranged and typed forms are thin arithmetic over that core, and the usually-small forms randomize a divisor and down-shift to bias toward zero.
-/// Until the release after 0.9.349 (November 2026) the generator multiplied an incrementing seed by a large prime and reversed the bit order.  That spread values well under prime divisors, but a power-of-two range kept its periodic structure, so rare events arrived in clusters separated by long gaps; it was also two to three times slower.  The same seed now gives different values than it did then.
-/// Seed generation for <see cref="Next"/> mixes <see cref="Environment.TickCount"/>, an <see cref="AmbientStopwatch"/>'s high-frequency ticks, and an interlocked global counter — collision-resistant across threads without locking.  All state is one 64-bit seed, making instances cheap to create, copy, and compare.
+/// The generator is SplitMix64 (Steele, Lea and Flood, 2014): the seed advances by the golden ratio's 64-bit fraction, and each value is that seed through a mixer of two xor-shift-multiply rounds and a final xor-shift, which spreads every seed bit over every output bit.  Values are therefore evenly distributed and free of runs under any divisor, prime or power of two, and taking any subset of the bits; nearby seeds give unrelated streams.  32-bit values are the high half of one 64-bit draw, and bytes are taken eight to a 64-bit draw, low byte first.  Ranged and typed forms are thin arithmetic over that core, and the usually-small forms randomize a divisor and down-shift to bias toward zero.
+/// Until the release after 0.9.349 (November 2026) the generator multiplied an incrementing seed by a large prime and reversed the bit order.  That spread values well under prime divisors, but a power-of-two range kept its periodic structure, so rare events arrived in clusters separated by long gaps; it was also two to three times slower.  The same seed now gives different values than it did then.  Until the release after 0.9.362 (December 2026) byte arrays (and so GUIDs) took each eight bytes from one 32-bit draw, which left bytes four through seven of every eight zero; the same seed now gives different bytes and GUIDs than it did then.
+/// Seed generation for <see cref="Next"/> is itself a SplitMix64 stream: one global 64-bit state, started from eight bytes of the system's strong random source, is stepped by an interlocked add and put through the same mixer.  The step is odd and the mixer is a bijection, so seeds never repeat within a process (until 2^64 of them) whatever the timing, without locking; the strong start keeps processes apart.  Until the release after 0.9.362 the seed was the tick count plus a stopwatch's microseconds, XORed with a counter and cut to 32 bits, and seeds drawn in a tight loop repeated whenever the time and the counter stepped together.  All state is one 64-bit seed, making instances cheap to create, copy, and compare.
 /// </plan>
 /// <priority>
 /// 1. Reproducibility over unpredictability: the entire state is one seed, a clone continues its source's stream exactly, and equality is seed equality — so a failing test or simulation can be replayed from a single number.  That is precisely what disqualifies it for anything security-sensitive, and why the Pitch says so outright rather than leaving it to be inferred. (public)
@@ -30,20 +30,55 @@ namespace AmbientServices;
 /// </remarks>
 public class Pseudorandom : IEquatable<Pseudorandom>
 {
-    private static readonly long _startTickCount = Environment.TickCount;
-    private static readonly AmbientStopwatch _stopwatch = AmbientStopwatch.StartNew();  // use this stopwatch to get seeds whose numbers change much faster than the tick count (which is generally every 15ms)
-    private static long _rotator;      // interlocked
+    private const ulong Gamma = 0x9E3779B97F4A7C15UL;        // the golden ratio's 64-bit fraction, the SplitMix64 step
+    private const long SignedGamma = unchecked((long)Gamma);
 
+    private static readonly AmbientService<IAmbientPseudorandomSeedSource> _SeedSource = Ambient.GetService<IAmbientPseudorandomSeedSource>();
+    private static long _GlobalSeedState = InitialGlobalSeedState();   // interlocked
+
+    private static long InitialGlobalSeedState()
+    {
+        byte[] bytes = new byte[sizeof(long)];
+        using (System.Security.Cryptography.RandomNumberGenerator generator = System.Security.Cryptography.RandomNumberGenerator.Create())
+        {
+            generator.GetBytes(bytes);
+        }
+        return BitConverter.ToInt64(bytes, 0);
+    }
     /// <summary>
-    /// Gets a thread-safe non-repeating seed to initialize a <see cref="Pseudorandom"/>, attempting to avoid using the same seed as much as possible.
-    /// Uses timing information including the high frequency performance counter from <see cref="System.Diagnostics.Stopwatch"/> to get increase the randomness of the seed.
+    /// Mixes a 64-bit value with the SplitMix64 finalizer, a bijection that spreads every input bit over every output bit.
     /// </summary>
-    private static ulong NextGlobalSeed => (ulong)((_startTickCount + _stopwatch.ElapsedMicroseconds) ^ System.Threading.Interlocked.Increment(ref _rotator));   // note that, yes, the stopwatch ticks are in different units than the environment ticks they're being added to, but we don't care about that here
+    private static ulong Mix(ulong x)
+    {
+        unchecked
+        {
+            x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL;
+            x = (x ^ (x >> 27)) * 0x94D049BB133111EBUL;
+            return x ^ (x >> 31);
+        }
+    }
+    /// <summary>
+    /// Gets a thread-safe non-repeating seed to initialize a <see cref="Pseudorandom"/>.
+    /// The seeds are a global SplitMix64 stream from a per-process starting point drawn from the system's strong random source: the state steps by an odd constant and the mixer is a bijection, so no seed repeats within a process until 2^64 seeds have been drawn, however close together they are drawn.
+    /// </summary>
+    private static ulong NextGlobalSeed => Mix(unchecked((ulong)System.Threading.Interlocked.Add(ref _GlobalSeedState, SignedGamma)));
+    /// <summary>
+    /// Gets the seed for a new seed-generated <see cref="Pseudorandom"/>: from the ambient <see cref="IAmbientPseudorandomSeedSource"/> when there is one, otherwise from the global seed stream.
+    /// </summary>
+    private static ulong NextSeed
+    {
+        get
+        {
+            IAmbientPseudorandomSeedSource? source = _SeedSource.Local;
+            return (source is null) ? NextGlobalSeed : unchecked((ulong)source.NextSeed());
+        }
+    }
     /// <summary>
     /// Gets a new <see cref="Pseudorandom"/> using a thread-safe seed generator.
     /// Getting even a single random number through this property is very efficient.
+    /// The seed comes from the ambient <see cref="IAmbientPseudorandomSeedSource"/> when one is set (so tests can make it reproducible), and otherwise is distinct from every other seed generated in this process.
     /// </summary>
-    public static Pseudorandom Next => new((int)NextGlobalSeed);
+    public static Pseudorandom Next => new(NextSeed);
 
     private ulong _seed;
 
@@ -85,7 +120,7 @@ public class Pseudorandom : IEquatable<Pseudorandom>
     /// <param name="generateSeed">Whether or not to create a seed using the current system time combined with a global rotating number.  If not true, uses a seed of zero.</param>
     public Pseudorandom(bool generateSeed)
     {
-        _seed = generateSeed ? (uint)NextGlobalSeed : 0;
+        _seed = generateSeed ? NextSeed : 0;
     }
     /// <summary>
     /// Gets the next <see cref="ulong"/> based on the current seed.  Values will be roughly evenly distributed across all possible <see cref="ulong"/> values.
@@ -97,10 +132,7 @@ public class Pseudorandom : IEquatable<Pseudorandom>
         {
             unchecked
             {
-                ulong x = _seed += 0x9E3779B97F4A7C15UL;      // SplitMix64: the step is the golden ratio's 64-bit fraction, which is odd, so the seed visits all 2^64 values before repeating
-                x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9UL;
-                x = (x ^ (x >> 27)) * 0x94D049BB133111EBUL;
-                return x ^ (x >> 31);
+                return Mix(_seed += Gamma);      // SplitMix64: the step is the golden ratio's 64-bit fraction, which is odd, so the seed visits all 2^64 values before repeating
             }
         }
     }
@@ -400,7 +432,7 @@ public class Pseudorandom : IEquatable<Pseudorandom>
         ulong rawData;
         for (int endOffset = (length < 0 || offset + length > target.Length) ? target.Length : (offset + length); offset < endOffset; offset += 8, index = ((index + 1) % 8))
         {
-            rawData = NextUInt32;
+            rawData = NextUInt64;      // all eight bytes of each draw are used, so every byte position is random
             target[offset] = (byte)(rawData & 0xff);
             if (offset + 1 < endOffset) target[offset + 1] = (byte)((rawData & 0xff00) >> 8);
             if (offset + 2 < endOffset) target[offset + 2] = (byte)((rawData & 0xff0000) >> 16);
@@ -424,7 +456,7 @@ public class Pseudorandom : IEquatable<Pseudorandom>
         ulong rawData;
         for (int endOffset = (length < 0 || offset + length > target.Length) ? target.Length : (offset + length); offset < endOffset; offset += 8, index = ((index + 1) % 8))
         {
-            rawData = NextUInt32;
+            rawData = NextUInt64;      // all eight bytes of each draw are used, so every byte position is random
             target[offset] = (byte)(rawData & 0xff);
             if (offset + 1 < endOffset) target[offset + 1] = (byte)((rawData & 0xff00) >> 8);
             if (offset + 2 < endOffset) target[offset + 2] = (byte)((rawData & 0xff0000) >> 16);
