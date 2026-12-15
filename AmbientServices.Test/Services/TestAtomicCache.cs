@@ -31,6 +31,15 @@ public sealed class TestAtomicCache
 
     private static readonly DateTime FarPastUtc = new(2000, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>
+    /// Waits in real time (the ambient clock is paused in the callers, so it cannot measure this) until <paramref name="count"/> reaches <paramref name="minimum"/>, for at most 3000 short delays.
+    /// A test that skips a paused clock past a timeout must first let the work it expects before that timeout happen: under load, a fixed short delay is not always enough.
+    /// </summary>
+    private static async Task WaitForCount(Func<int> count, int minimum)
+    {
+        for (int attempt = 0; attempt < 3000 && count() < minimum; ++attempt) await Task.Delay(1);
+    }
+
     private static async Task Eject(IAmbientAtomicCache cache, int count)
     {
         const int freq = 10;
@@ -761,8 +770,8 @@ public sealed class TestAtomicCache
                 Interlocked.Increment(ref expiredCreates);
                 return (new AtomicRefBox(1), FarPastUtc);
             }, timeout: TimeSpan.FromMilliseconds(150)).AsTask();
-            await Task.Yield();
-            await Task.Delay(1);
+            // the timeout cannot fire until SkipAhead, so let the repeat creates happen first: a single yield and delay was not always enough under load
+            await WaitForCount(() => Volatile.Read(ref expiredCreates), 2);
             AmbientClock.SkipAhead(TimeSpan.FromSeconds(10));
             await Assert.ThrowsExactlyAsync<TimeoutException>(async () => await task);
             Assert.IsTrue(expiredCreates >= 2);
@@ -787,8 +796,8 @@ public sealed class TestAtomicCache
                 },
                 async _ => throw new InvalidOperationException(),
                 timeout: TimeSpan.FromMilliseconds(150)).AsTask();
-            await Task.Yield();
-            await Task.Delay(1);
+            // the timeout cannot fire until SkipAhead, so let the repeat creates happen first: a single yield and delay was not always enough under load
+            await WaitForCount(() => Volatile.Read(ref expiredCreates), 2);
             AmbientClock.SkipAhead(TimeSpan.FromSeconds(10));
             await Assert.ThrowsExactlyAsync<TimeoutException>(async () => await task);
             Assert.IsTrue(expiredCreates >= 2);
